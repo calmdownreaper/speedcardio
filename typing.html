@@ -20,7 +20,7 @@
   <title>Typing drills</title>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./style.css?v=124">
-  <link rel="stylesheet" href="./typing.css?v=156">
+  <link rel="stylesheet" href="./typing.css?v=161">
   <script type="importmap">
     {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js?v=115","three/addons/controls/OrbitControls.js":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js?v=115"}}
   </script>
@@ -28,6 +28,7 @@
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/></symbol><symbol id="i-volume-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></symbol></svg>
   <button id="ty-sound" class="sound-toggle ty-sound" type="button" aria-pressed="false"><svg class="icon" width="16" height="16" aria-hidden="true" focusable="false"><use href="#i-volume"/></svg></button>
+  <script type="module" src="./sync.js?v=3"></script>
   <script type="module">
     import { isMuted, setMuted, correctSound } from './sound.js?v=150';
     const b = document.getElementById('ty-sound'), pt = new URLSearchParams(location.search).get('lang') === 'pt-BR';
@@ -44,22 +45,29 @@
     <div id="typing-root" class="ty-root"></div>
   </main>
   <script type="module">
-    import { mountTyping } from './typing.js?v=163';
+    import { mountTyping } from './typing.js?v=180';
     const params = new URLSearchParams(location.search);
-    const subject = ['gastro', 'msk', 'cardio'].includes(params.get('s')) ? params.get('s') : 'gastro';
+    const subject = ['gastro', 'msk'].includes(params.get('s')) ? params.get('s') : 'gastro';
     let lang = params.get('lang');
     if (!['en', 'pt-BR'].includes(lang)) { try { lang = localStorage.getItem('anatomy_language') === 'pt-BR' ? 'pt-BR' : 'en'; } catch { lang = 'en'; } }
     document.documentElement.lang = lang;
-    const { decks, title, model3d } = await import(`./subjects/${subject}/typing/index.js?v=168`);
-    if (title) document.title = lang === 'pt-BR' ? title[1] : title[0];
     const back = new URL('./', location.href); back.searchParams.set('s', subject); if (params.get('lang')) back.searchParams.set('lang', lang);
     const T = (en, pt) => lang === 'pt-BR' ? pt : en;
     const L = v => Array.isArray(v) ? (lang === 'pt-BR' ? v[1] ?? v[0] : v[0]) : v || '';
+    let decks, title, model3d;
+    try {
+      ({ decks, title, model3d } = await import(`./subjects/${subject}/typing/index.js?v=174`));
+    } catch (error) {
+      console.error(error);
+      document.getElementById('typing-root').innerHTML = `<div class="ty-wrap"><header class="ty-head"><a class="ty-back" href="${back.toString()}">← ${T('Back', 'Voltar')}</a><h1>${T('Typing drills unavailable', 'Treino de digitação indisponível')}</h1></header></div>`;
+      throw error;
+    }
+    if (title) document.title = lang === 'pt-BR' ? title[1] : title[0];
     let show3d = () => {};
     if (model3d) {
       const panel = document.getElementById('ty-3d'), host = document.getElementById('view');
       const label = document.getElementById('ty-3d-label'), note = document.getElementById('ty-3d-note');
-      document.getElementById('ty-3d-orient').textContent = T('L/R = patient’s · drag to rotate', 'E/D = do paciente · arraste para girar');
+      document.getElementById('ty-3d-orient').textContent = T('L/R = patient’s, drag to rotate', 'E/D = do paciente, arraste para girar');
       document.getElementById('model-status').textContent = T('Loading the 3D model…', 'Carregando o modelo 3D…');
       panel.hidden = false;
       let viewer = null, pending = null, defaultCtx = [], meshGroups = {};
@@ -85,7 +93,7 @@
         // model3d.themeGlow: the highlight takes the page's accent colour (follows light/dark theme).
         const themed = Boolean(model3d.themeGlow), accent = themed ? (getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || undefined) : undefined;
         viewer.glowArea([...marks.filter(id => model3d.areas?.[id]).map(id => model3d.areas[id]), ...meshes.map(id => ({ mesh: id, weight: () => 1, gain: /^(esq|dir)$/.test(spec.view) ? .35 : .8, color: /_v$|^smv$/.test(id) ? '#4f8dff' : /_a$|^sma$|celiac|aorta/.test(id) ? '#ff4d4d' : undefined }))], accent); viewer.glow(marks.filter(id => !model3d.areas?.[id]).flatMap(id => { const lm = model3d.landmarks[id]; return Array.isArray(lm[0]?.[0]) ? lm : [lm]; }), meshes.length ? '#e8e2d0' : (themed ? accent : '#ffb347'), meshes.length ? .45 : 1);
-        label.textContent = info?.label || (info?.reveal ? spec.focus.map(id => L(model3d.names?.[id]) || '').filter(Boolean).join(' · ') || String(T(item.a?.[0]?.[0], item.a?.[0]?.[1] || item.a?.[0]?.[0]) || T('Highlighted', 'Destacado')) : T('Highlighted: the answer', 'Destacado: a resposta'));
+        label.textContent = info?.label || (info?.reveal ? spec.focus.map(id => L(model3d.names?.[id]) || '').filter(Boolean).join(', ') || String(T(item.a?.[0]?.[0], item.a?.[0]?.[1] || item.a?.[0]?.[0]) || T('Highlighted', 'Destacado')) : T('Highlighted: the answer', 'Destacado: a resposta'));
         note.textContent = L(spec.note); note.hidden = !spec.note;
       };
       // End of a test: whole region from the front, green = right, red = wrong, yellow = multi-part item partly right.
@@ -122,7 +130,7 @@
       (async () => {
         try {
           const [{ SUBJECTS }, { initStudy }, { createViewer }] = await Promise.all([
-            import('./subjects/registry.js?v=161'), import('./study.js?v=115'), import('./viewer.js?v=167')]);
+            import('./subjects/registry.js?v=162'), import('./study.js?v=116'), import('./viewer.js?v=174')]);
           const entry = SUBJECTS.find(x => x.id === subject);
           const pack = (await entry.load()).default;
           meshGroups = pack.meshGroups || {};

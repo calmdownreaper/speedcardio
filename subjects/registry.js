@@ -1,6 +1,6 @@
 // Subject registry. Add a subject by exporting its pack module and listing it
 // here; the engine loads only the selected subject's modules.
-const V = '?v=160';
+const V = '?v=161';
 
 export const SUBJECTS = [
   {
@@ -13,7 +13,7 @@ export const SUBJECTS = [
     id: 'msk',
     name: 'SpeedMSK',
     tagline: 'Musculoskeletal anatomy',
-    load: () => import('./msk/index.js?v=153'),
+    load: () => import('./msk/index.js?v=155'),
   },
   {
     id: 'gastro',

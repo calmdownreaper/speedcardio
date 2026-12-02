@@ -243,7 +243,9 @@ export class Recall {
     run.active = Number(data.active) || 0;
     run.round = Number(data.round) || 1;
     run.queue = validQueue;
-    run.index = Math.min(Math.max(Number(data.index) || 0, 0), validQueue.length);
+    const rawIndex = Math.max(Number(data.index) || 0, 0);
+    if (rawIndex >= validQueue.length) return null;
+    run.index = rawIndex;
     run.typed = typeof data.typed === 'string' ? data.typed : '';
     run.position = Number(data.position) || 0;
     run.hint = Boolean(data.hint);

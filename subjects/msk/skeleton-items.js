@@ -1,7 +1,7 @@
 // SpeedMSK · Skeleton deck for the individual bones built by
 // research/tools/build_msk_bones.mjs. These items give the atlas ITEMS entries
 // (names, typing strings, colours) without changing any existing MSK id.
-import { SKELETON_PARTS } from './skeleton-parts.js?v=1';
+import { SKELETON_PARTS } from './skeleton-parts.js?v=2';
 
 export const deck = {
   id: 'skeleton',

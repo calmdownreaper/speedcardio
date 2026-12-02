@@ -12,16 +12,24 @@ export function createEngine({ packId, storage, now = () => Date.now() } = {}) {
   }
   const asRecord = value => Object.assign(Object.create(null),
     value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+  const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   function load() {
     try {
       const saved = JSON.parse(store?.getItem(key) || 'null');
       if (saved && typeof saved === 'object') {
+        const sessions = asRecord(saved.sessions);
+        const cutoff = now() - SESSION_TTL_MS;
+        for (const [sKey, entry] of Object.entries(sessions)) {
+          if (!entry || typeof entry !== 'object' || (Number(entry.updatedAt) && Number(entry.updatedAt) < cutoff)) {
+            delete sessions[sKey];
+          }
+        }
         progress = {
           version: 1,
           blocks: asRecord(saved.blocks),
           trouble: asRecord(saved.trouble),
           questions: asRecord(saved.questions),
-          sessions: asRecord(saved.sessions),
+          sessions,
         };
       }
     } catch (_) { /* Keep the current record when storage is unavailable or corrupt. */ }

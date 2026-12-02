@@ -3,11 +3,12 @@
 // (study.js) and the answer matcher from the typing engine (typing.js).
 // Practice modes mirror the curriculum: Find it, Name it and Type it.
 
-import { createViewer } from './viewer.js?v=169';
-import { ITEMS, initStudy, fold, shuffle } from './study.js?v=115';
-import { judge, normalize } from './typing.js?v=163';
+import { createViewer } from './viewer.js?v=173';
+import { ITEMS, initStudy, fold, shuffle } from './study.js?v=116';
+import { judge, normalize } from './typing.js?v=178';
 import { correctSound, isMuted, keySound, setMuted, wrongKeySound } from './sound.js?v=150';
 import { BONE_ALL, BONE_AREAS, BONE_IMPORTANT, BONE_MEMBER_NAMES, BONE_PROFESSOR } from './subjects/msk/bone-atlas.js?v=4';
+import { createLearnSession, HINT_FULL, HINT_FIRST, HINT_LENGTH } from './atlas-learn.js?v=1';
 
 const params = new URLSearchParams(location.search);
 let lang = params.get('lang');
@@ -49,16 +50,17 @@ const LISTS = [
     note: ['Only bone types covered in the professor’s material.', 'Apenas tipos de ossos abordados no material da professora.'] },
 ];
 const STOP = new Set(['bone', 'bones', 'osso', 'ossos', 'the', 'of', 'de', 'do', 'da', 'dos', 'das', 'and', 'e']);
+const TYPE_REPS = 3; // correct repetitions per structure in Learn mode
 const coarsePointer = matchMedia('(pointer: coarse)');
 
-const sourcePack = (await import('./subjects/msk/index.js?v=124')).default;
+const sourcePack = (await import('./subjects/msk/index.js?v=155')).default;
 const localization = lang === 'pt-BR' ? await import('./translations/localize.js?v=162') : null;
 const pack = localization ? localization.localizePack(sourcePack) : sourcePack;
 const structureNames = Object.fromEntries(Object.entries(BONE_MEMBER_NAMES).map(([id, names]) =>
   [id, lang === 'pt-BR' ? names[1] ?? names[0] : names[0]]));
 initStudy(pack, { structureNames });
 if (localization) localization.installInterfaceTranslation();
-const manifestPromise = fetch('./msk/models.json?v=3', { cache: 'no-store' })
+const manifestPromise = fetch('./msk/models.json?v=151', { cache: 'no-store' })
   .then(response => response.ok ? response.json() : null)
   .catch(() => null);
 
@@ -118,7 +120,13 @@ function selectedEntry() {
   return entryList().find(entry => entry.key === state.selected) || null;
 }
 
+// The structure shown in Learn mode, chosen by the batch scheduler.
+function currentTypeEntry() {
+  return state.type?.learn.current().entry || null;
+}
+
 function currentEntry() {
+  if (state.mode === 'type') return currentTypeEntry();
   const session = state[state.mode];
   return session ? session.order[session.index] || null : null;
 }
@@ -148,6 +156,18 @@ function matcherFor(entries) {
   return { candidates: new Map(entries.map((entry, index) => [entry, candidates[index]])), universe: new Set(candidates.flatMap(candidate => candidate.keys)) };
 }
 
+function createTypeSession(entries) {
+  const learn = createLearnSession(entries, { reps: TYPE_REPS, rng: Math.random });
+  return {
+    learn,
+    position: 0,
+    typed: {},
+    wrong: false,
+    feedback: null,
+    get finished() { return learn.finished; },
+  };
+}
+
 function startSession() {
   const entries = visibleEntries();
   if (state.mode === 'find') {
@@ -155,7 +175,7 @@ function startSession() {
   } else if (state.mode === 'name') {
     state.name = { order: shuffle(entries), total: entries.length, index: 0, value: '', feedback: null, correct: 0, finished: false, matcher: matcherFor(entries) };
   } else if (state.mode === 'type') {
-    state.type = { order: shuffle(entries), index: 0, position: 0, wrong: false, feedback: null, correct: 0, finished: false };
+    state.type = createTypeSession(entries);
   }
 }
 
@@ -217,7 +237,7 @@ function render({ preserveCamera = true } = {}) {
   const modelLabel = document.getElementById('at-model-label');
   if (modelLabel) modelLabel.textContent = L(area().name);
   const angleLabel = document.getElementById('at-angle');
-  if (angleLabel) angleLabel.textContent = `${L(VIEWS[viewDir])} · ${T('L/R = patient’s', 'L/D = do paciente')}`;
+  if (angleLabel) angleLabel.textContent = `${L(VIEWS[viewDir])}, ${T('L/R = patient’s', 'L/D = do paciente')}`;
   const directions = document.getElementById('at-direction');
   if (directions.value !== viewDir) directions.value = viewDir;
   paint({ preserveCamera });
@@ -241,7 +261,7 @@ function renderAreas() {
   if (note) {
     note.hidden = !emptyNames.length;
     note.textContent = emptyNames.length
-      ? `${emptyNames.join(' · ')} — ${T('no entries in this list', 'sem entradas nesta lista')}` : '';
+      ? `${emptyNames.join(', ')} — ${T('no entries in this list', 'sem entradas nesta lista')}` : '';
   }
 }
 
@@ -308,7 +328,7 @@ function explorePrompt() {
   const title = member ? boneName(member) : L(entry.name);
   const eyebrow = member ? T('Selected bone', 'Osso selecionado') : T('Selected structure', 'Estrutura selecionada');
   const meta = member
-    ? `${T('Part of', 'Parte de')} ${escape(L(entry.name))} · ${entry.ids.length} ${T('meshes', 'malhas')}`
+    ? `${T('Part of', 'Parte de')} ${escape(L(entry.name))}, ${entry.ids.length} ${T('meshes', 'malhas')}`
     : `${entry.ids.length} ${T(entry.ids.length === 1 ? 'mesh' : 'meshes', entry.ids.length === 1 ? 'malha' : 'malhas')}`;
   return `<div class="at-prompt-head">
       <div><div class="eyebrow">${eyebrow}</div><h1>${escape(title)}</h1></div>
@@ -327,7 +347,7 @@ function findPrompt() {
   if (!entry) return '';
   const done = session.done;
   return `<div class="at-prompt-head">
-      <div><div class="eyebrow">${T('Find it', 'Encontrar')} · ${session.index + 1} / ${session.order.length}</div><h1>${escape(L(entry.name))}</h1></div>
+      <div><div class="eyebrow">${T('Find it', 'Encontrar')} ${session.index + 1} / ${session.order.length}</div><h1>${escape(L(entry.name))}</h1></div>
       <span class="at-badge">${session.correct} ${T('correct', 'certas')}</span>
     </div>
     <p>${done ? escape(L(entry.cue)) : T('Select this structure on the model. Drag to rotate.', 'Selecione esta estrutura no modelo. Arraste para girar.')}</p>
@@ -367,33 +387,44 @@ function namePrompt() {
         <p class="at-note">${escape(L(entry.cue))}</p>` : ''}`;
 }
 
+function typeEyebrow(shown) {
+  if (shown.kind === 'review') {
+    return shown.final ? T('Final review', 'Revisão final') : T('Review', 'Revisão');
+  }
+  const dots = Array.from({ length: TYPE_REPS }, (_, index) =>
+    `<span class="at-rep-dot${index < shown.rep - 1 ? ' done' : ''}" aria-hidden="true"></span>`).join('');
+  return `${T('Learn', 'Aprender')}<span class="at-rep-dots" role="img" aria-label="${T(`Repetition ${shown.rep} of ${TYPE_REPS}`, `Repetição ${shown.rep} de ${TYPE_REPS}`)}">${dots}</span>`;
+}
+
 function typePrompt() {
   const session = state.type;
   if (!session) return '';
-  if (session.finished) return resultPrompt(session, 'type');
-  const entry = session.order[session.index];
+  if (session.finished) return resultPrompt(session.learn.stats(), 'type');
+  const shown = session.learn.current();
+  const entry = shown.entry;
   if (!entry) return '';
   const label = L(entry.say);
+  const learnStats = session.learn.stats();
   const complete = Boolean(session.feedback);
-  const word = [...label].map((char, index) => {
-    if (complete) return `<span class="ink">${escape(char)}</span>`;
-    const className = `${index < session.position ? 'ink' : 'ghost'}${index === session.position ? ' caret' : ''}${session.wrong && index === session.position ? ' wrong' : ''}`;
-    return `<span class="${className}">${escape(char)}</span>`;
-  }).join('') + (!complete && session.position >= label.length ? '<span class="caret"></span>' : '');
+  const word = typeWordHtml(label, session.position, session.wrong, shown.hint, complete, session.typed);
   const size = label.length > 17 ? ' long' : label.length > 11 ? ' medium' : '';
-  return `<div class="at-prompt-head">
-      <div><div class="eyebrow">${T('Learn', 'Aprender')} · ${session.index + 1} / ${session.order.length}</div><h1>${T('Type the highlighted name', 'Digite o nome destacado')}</h1></div>
-      <span class="at-badge">${session.correct} ${T('correct', 'certas')}</span>
+  const learnGoal = Math.round(learnStats.total / TYPE_REPS);
+  return `<div class="at-learn-rail" role="progressbar" aria-valuemin="0" aria-valuemax="${learnGoal}" aria-valuenow="${learnStats.learned}"><i style="width:${learnGoal ? Math.min(100, learnStats.learned / learnGoal * 100) : 0}%"></i></div>
+    <div class="at-prompt-head">
+      <div><div class="eyebrow">${typeEyebrow(shown)}</div><h1>${T('Type the highlighted name', 'Digite o nome destacado')}</h1></div>
+      <span class="at-badge">${learnStats.learned}/${learnGoal}</span>
     </div>
     <div class="word at-word${size}${complete ? (session.feedback.good ? ' solved' : ' revealed') : ''}" id="at-word" data-at-focus-typer role="textbox" tabindex="0" aria-label="${T('Type the name letter by letter', 'Digite o nome letra por letra')}">${word}</div>
+    <div class="at-learn-meta">${escape(L(area().name))}  ${learnStats.learned}/${Math.round(learnStats.total / TYPE_REPS)} ${T('learned', 'aprendidas')}</div>
     <input id="at-typer" class="at-typer" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="${T('Typed answer', 'Resposta digitada')}">
-    <p class="at-feedback${complete ? (session.feedback.good ? ' good' : ' bad') : ''}" role="status">${complete ? escape(session.feedback.text) : ''}</p>
+    <p class="at-feedback${complete ? (session.feedback.good ? ' good' : ' bad') : ''}" role="status">${complete ? escape(session.feedback.text) : session.ready && !enterHintSeen() ? T('Press Enter to confirm', 'Aperte Enter para confirmar') : ''}</p>
     <div class="at-actions">
       ${complete
         ? button(T('Next', 'Próxima'), () => nextPrompt('type'), { primary: true, attrs: 'id="at-next"' })
+        : session.ready ? (!enterHintSeen() || isTouch() ? button(T('Confirm', 'Confirmar'), commitType, { primary: true }) : '')
         : `${button(T('Type answer', 'Digitar resposta'), focusTyper, { class: 'type-button' })}${button(T('Show answer', 'Mostrar resposta'), revealType)}`}
     </div>
-    ${complete ? `<p class="at-note">${escape(L(entry.cue))}</p>` : ''}`;
+    <p class="at-note${complete ? '' : ' is-hidden'}">${escape(L(entry.cue))}</p>`;
 }
 
 function resultPrompt(session, kind) {
@@ -505,6 +536,17 @@ function checkName() {
 }
 
 function nextPrompt(kind) {
+  if (kind === 'type') {
+    const typing = state.type;
+    if (!typing || !typing.feedback) return;
+    typing.learn.next();
+    typing.position = 0;
+    typing.typed = {};
+    typing.wrong = false;
+    typing.feedback = null;
+    render({ preserveCamera: false });
+    return;
+  }
   const session = state[kind];
   if (!session) return;
   if (session.index + 1 >= session.order.length) {
@@ -518,6 +560,7 @@ function nextPrompt(kind) {
     session.feedback = null;
   } else {
     session.position = 0;
+    session.typed = {};
     session.wrong = false;
     session.feedback = null;
   }
@@ -528,39 +571,77 @@ function focusTyper() {
   document.getElementById('at-typer')?.focus({ preventScroll: true });
 }
 
+const isWordChar = char => /[\p{L}\p{N}]/u.test(char);
+
+function isMasked(chars, index, hint) {
+  const char = chars[index];
+  if (hint === HINT_FULL || !isWordChar(char)) return false;
+  if (hint === HINT_FIRST && (index === 0 || !isWordChar(chars[index - 1]))) return false;
+  return true;
+}
+
+// The hidden letters keep their real glyph (drawn transparent, with an underline) so nothing shifts while typing.
+function typeWordHtml(label, position, wrong, hint, complete, typed = {}) {
+  const chars = [...label];
+  const html = chars.map((char, index) => {
+    if (complete) return `<span class="ink">${escape(char)}</span>`;
+    const className = `${index < position ? 'ink' : 'ghost'}${isWordChar(char) ? '' : ' sp'}${index >= position && isMasked(chars, index, hint) ? ' mask' : ''}${index === position ? ' caret' : ''}${wrong && index === position ? ' wrong' : ''}`;
+    const miss = index < position && typed[index] !== undefined;
+    return `<span class="${className}${miss ? ' miss' : ''}"${miss ? ` data-t="${escape(typed[index])}"` : ''}>${escape(char)}</span>`;
+  }).join('');
+  return html + (!complete && position >= chars.length ? '<span class="caret"></span>' : '');
+}
+
 function drawTypeWord(wrong) {
   const session = state.type;
-  if (!session) return;
   const host = document.getElementById('at-word');
-  const entry = session.order[session.index];
-  if (!host || !entry) return;
-  const label = L(entry.say);
-  host.innerHTML = [...label].map((char, index) =>
-    `<span class="${index < session.position ? 'ink' : 'ghost'}${index === session.position ? ' caret' : ''}${wrong && index === session.position ? ' wrong' : ''}">${escape(char)}</span>`,
-  ).join('') + (session.position >= label.length ? '<span class="caret"></span>' : '');
+  const entry = currentTypeEntry();
+  if (!session || !host || !entry) return;
+  host.innerHTML = typeWordHtml(L(entry.say), session.position, wrong, session.learn.current().hint, false, session.typed);
 }
 
 function typeInput(input) {
   const session = state.type;
-  if (!session || session.feedback || session.finished) {
+  if (!session || session.feedback || session.finished || session.ready) {
     input.value = '';
     return;
   }
-  const entry = session.order[session.index];
+  const entry = currentTypeEntry();
   if (!entry) {
     input.value = '';
     return;
   }
   const label = L(entry.say);
   let wrong = false;
-  for (const char of input.value) {
-    const expected = label[session.position];
+  // With a hidden word (first letter / length only) a wrong letter is accepted and judged on Enter; with the full word shown it is blocked.
+  const free = session.learn.current().hint !== HINT_FULL;
+  session.typed ||= {};
+  for (const char of input.value.normalize('NFC')) {
+    if (free && char.trim()) {
+      while (label[session.position] !== undefined && !isWordChar(label[session.position]) && char !== label[session.position]) session.position += 1;
+    }
+    let expected = label[session.position];
     if (expected === undefined) break;
+    if ((expected === '(' || expected === ')') && char !== expected) {
+      const after = label[session.position + 1];
+      if (after !== undefined && (after === ' ' ? !char.trim() : fold(char) === fold(after))) {
+        session.position += 1;
+        expected = after;
+      }
+    }
     if (expected === ' ') {
       if (!char.trim()) session.position += 1; else wrong = true;
+    } else if (expected === '-') {
+      if (char === '-' || !char.trim()) session.position += 1; else wrong = true;
     } else if (!char.trim()) {
       continue;
-    } else if (fold(char) === fold(expected)) {
+    } else if (fold(char) === fold(expected)
+      || (expected === 'º' && fold(char) === 'o')
+      || (expected === 'ª' && fold(char) === 'a')) {
+      session.position += 1;
+      while (label[session.position] === ')') session.position += 1;
+    } else if (free) {
+      session.typed[session.position] = char;
       session.position += 1;
     } else {
       wrong = true;
@@ -568,9 +649,9 @@ function typeInput(input) {
   }
   input.value = '';
   if (session.position >= label.length) {
-    session.feedback = { good: true, text: T('Correct.', 'Correto.') };
-    session.correct += 1;
-    correctSound();
+    // Finished typing: wait for Enter (or the button) before the answer counts.
+    session.ready = true;
+    keySound();
     render();
     return;
   }
@@ -579,11 +660,54 @@ function typeInput(input) {
   if (wrong) wrongKeySound(); else keySound();
 }
 
+const ENTER_HINT_KEY = 'atlas:enter-hint-seen';
+const enterHintSeen = () => { try { return localStorage.getItem(ENTER_HINT_KEY) === '1'; } catch { return true; } };
+const markEnterHintSeen = () => { try { localStorage.setItem(ENTER_HINT_KEY, '1'); } catch { /* ignore */ } };
+const isTouch = () => matchMedia('(pointer: coarse)').matches;
+
+// Backspace: step back one typed letter (skipping spaces/punctuation); also works after the word is complete.
+function eraseType() {
+  const session = state.type;
+  const entry = currentTypeEntry();
+  if (!session || session.feedback || session.finished || !entry || session.position <= 0) return;
+  const label = [...L(entry.say)];
+  const wasReady = session.ready;
+  session.ready = false;
+  session.position -= 1;
+  while (session.position > 0 && !isWordChar(label[session.position])) session.position -= 1;
+  session.wrong = false;
+  for (const k of Object.keys(session.typed || {})) if (Number(k) >= session.position) delete session.typed[k];
+  if (wasReady) render(); else drawTypeWord(false);
+  keySound();
+}
+
+function commitType() {
+  const session = state.type;
+  if (!session || session.feedback || !session.ready) return;
+  session.ready = false;
+  markEnterHintSeen();
+  if (Object.keys(session.typed || {}).length) {
+    const entry = currentTypeEntry();
+    session.learn.answer(false);
+    session.feedback = { good: false, text: T(`Not quite: ${L(entry.say)}.`, `Quase: ${L(entry.say)}.`) };
+    wrongKeySound();
+    render();
+    return;
+  }
+  session.feedback = { good: true, text: '' };
+  session.learn.answer(true);
+  correctSound();
+  render();
+}
+
 function revealType() {
   const session = state.type;
   if (!session || session.feedback) return;
-  const entry = session.order[session.index];
+  const entry = currentTypeEntry();
   if (!entry) return;
+  session.ready = false;
+  // Showing the answer is not a correct repetition: the item comes back with a stronger hint.
+  session.learn.answer(false);
   session.position = [...L(entry.say)].length;
   session.feedback = { good: false, text: T(`This is ${L(entry.say)}.`, `Este é ${L(entry.say)}.`) };
   render();
@@ -668,7 +792,7 @@ async function bootViewer() {
 }
 
 function localizeStatic() {
-  document.title = T('Bone atlas · SpeedMSK', 'Atlas dos ossos · SpeedMSK');
+  document.title = T('Bone atlas, SpeedMSK', 'Atlas dos ossos, SpeedMSK');
   const text = (id, value) => {
     const element = document.getElementById(id);
     if (element) element.textContent = value;
@@ -676,6 +800,7 @@ function localizeStatic() {
   text('at-skip', T('Skip to the bone atlas', 'Ir para o atlas dos ossos'));
   text('at-nav-map', T('Map', 'Mapa'));
   text('at-nav-bone', T('Bone atlas', 'Atlas dos ossos'));
+  text('at-nav-muscle', T('Muscle atlas', 'Atlas dos músculos'));
   text('at-nav-typing', T('Typing drills', 'Treino de digitação'));
   text('at-area-title', T('Area of study', 'Área de estudo'));
   text('at-mode-title', T('Mode', 'Modo'));
@@ -703,21 +828,18 @@ function localizeStatic() {
   rotate.title = T('Auto-rotate the model', 'Girar o modelo automaticamente');
   document.querySelector('.at-side').setAttribute('aria-label', T('Atlas controls', 'Controles do atlas'));
 
-  const mapUrl = new URL('./index.html', location.href);
-  mapUrl.searchParams.set('s', 'msk');
-  const typingUrl = new URL('./typing.html', location.href);
-  typingUrl.searchParams.set('s', 'msk');
-  const boneUrl = new URL('./atlas-bone.html', location.href);
-  boneUrl.searchParams.set('s', 'msk');
-  if (lang === 'pt-BR') {
-    mapUrl.searchParams.set('lang', 'pt-BR');
-    typingUrl.searchParams.set('lang', 'pt-BR');
-    boneUrl.searchParams.set('lang', 'pt-BR');
-  }
-  document.getElementById('at-brand').href = mapUrl.href;
-  document.getElementById('at-nav-map').href = mapUrl.href;
-  document.getElementById('at-nav-typing').href = typingUrl.href;
-  document.getElementById('at-nav-bone').href = boneUrl.href;
+  const pageUrl = path => {
+    const url = new URL(path, location.href);
+    url.searchParams.set('s', 'msk');
+    if (lang === 'pt-BR') url.searchParams.set('lang', 'pt-BR');
+    return url.href;
+  };
+  document.getElementById('at-brand').href = pageUrl('./index.html');
+  document.getElementById('at-nav-map').href = pageUrl('./index.html');
+  document.getElementById('at-nav-typing').href = pageUrl('./typing.html');
+  document.getElementById('at-nav-bone').href = pageUrl('./atlas-bone.html');
+  const muscleNav = document.getElementById('at-nav-muscle');
+  if (muscleNav) muscleNav.href = pageUrl('./atlas-muscle.html');
 }
 
 function renderDirections() {
@@ -781,7 +903,7 @@ soundButton.addEventListener('click', () => {
 document.getElementById('at-direction').addEventListener('change', event => {
   viewDir = event.target.value;
   const angleLabel = document.getElementById('at-angle');
-  if (angleLabel) angleLabel.textContent = `${L(VIEWS[viewDir])} · ${T('L/R = patient’s', 'L/D = do paciente')}`;
+  if (angleLabel) angleLabel.textContent = `${L(VIEWS[viewDir])}, ${T('L/R = patient’s', 'L/D = do paciente')}`;
   viewer?.view(viewDir);
 });
 
@@ -835,16 +957,24 @@ document.addEventListener('click', event => {
 
 document.addEventListener('input', event => {
   if (event.target.id === 'at-answer' && state.name) state.name.value = event.target.value;
-  else if (event.target.id === 'at-typer') typeInput(event.target);
+  else if (event.target.id === 'at-typer' && !event.isComposing) typeInput(event.target);
+});
+
+document.addEventListener('compositionend', event => {
+  if (event.target.id === 'at-typer') typeInput(event.target);
 });
 
 document.addEventListener('keydown', event => {
   if (event.target.id === 'at-answer' && event.key === 'Enter') {
     event.preventDefault();
     checkName();
-  } else if (event.target.id === 'at-typer' && event.key === 'Enter') {
+  } else if ((event.target.id === 'at-typer' || event.target.id === 'at-word') && event.key === 'Backspace') {
+    event.preventDefault();
+    eraseType();
+  } else if ((event.target.id === 'at-typer' || event.target.id === 'at-word') && event.key === 'Enter') {
     event.preventDefault();
     if (state.type?.feedback) nextPrompt('type');
+    else commitType();
   } else if (event.target.id === 'at-word' && event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
     event.preventDefault();
     focusTyper();

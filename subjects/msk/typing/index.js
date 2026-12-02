@@ -2,16 +2,16 @@
 // d3.focus: mesh ids from msk/models.json (muscles) or marker ids (foramina, from regions/skull.js).
 import shoulder from './shoulder.js?v=165';
 import arm from './arm.js?v=165';
-import forearm from './forearm.js?v=165';
+import forearm from './forearm.js?v=173';
 import hand from './hand.js?v=166';
 import hip from './hip.js?v=165';
 import thigh from './thigh.js?v=165';
 import leg from './leg.js?v=165';
 import foot from './foot.js?v=167';
 import trunk from './trunk.js?v=165';
-import headneck from './headneck.js?v=165';
-import cranium from './cranium.js?v=165';
-import { markers } from '../regions/skull.js?v=121';
+import headneck from './headneck.js?v=166';
+import cranium from './cranium.js?v=166';
+import { markers } from '../regions/skull.js?v=122';
 
 const FORAMINA = ['foramen_magnum', 'foramen_ovale', 'foramen_rotundum', 'foramen_spinosum', 'jugular_foramen', 'superior_orbital_fissure', 'optic_canal', 'mental_foramen', 'infraorbital_foramen'];
 const BONE = { foramen_magnum: 'occipital', jugular_foramen: 'occipital', foramen_ovale: 'sphenoid', foramen_rotundum: 'sphenoid', foramen_spinosum: 'sphenoid', superior_orbital_fissure: 'sphenoid', optic_canal: 'sphenoid', mental_foramen: 'mandible', infraorbital_foramen: 'maxilla' };

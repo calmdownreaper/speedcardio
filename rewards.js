@@ -21,7 +21,7 @@ export function mountRewards({ deck, items, learned, lang }) {
   const atlas = document.createElement('aside');
   atlas.className = 'rw-atlas';
   atlas.setAttribute('aria-label', T('Atlas', 'Atlas'));
-  atlas.innerHTML = `${sets.map(g => `<div class="rw-row"><span class="rw-set">${esc(setTitle(g.set))}</span><span class="rw-dots">${g.items.map(it => `<i class="rw-star" data-k="${esc(it.key)}" title="${esc((it.slots || []).map(s => s.label).join(' · '))}"></i>`).join('')}</span></div>`).join('')}
+  atlas.innerHTML = `${sets.map(g => `<div class="rw-row"><span class="rw-set">${esc(setTitle(g.set))}</span><span class="rw-dots">${g.items.map(it => `<i class="rw-star" data-k="${esc(it.key)}" title="${esc((it.slots || []).map(s => s.label).join(', '))}"></i>`).join('')}</span></div>`).join('')}
     <p class="rw-cap">${T('Atlas lit', 'Atlas aceso')} <b data-rw="lit">0</b>/${items.length}</p>`;
   document.body.appendChild(atlas);
   const star = key => atlas.querySelector(`[data-k="${CSS.escape(key)}"]`);
@@ -130,7 +130,7 @@ export function mountRewards({ deck, items, learned, lang }) {
           if (destroyed) return;
           const n = paintAtlas();
           const el = star(item.key); if (el) restart(el, 'fresh');
-          say(`<b>${esc((item.slots || []).map(s => s.label).join(' · '))}</b> ${T('lit in the atlas', 'aceso no atlas')} · ${n}/${items.length}`);
+          say(`<b>${esc((item.slots || []).map(s => s.label).join(', '))}</b> ${T('lit in the atlas', 'aceso no atlas')} ${n}/${items.length}`);
         });
       }, 200);
     },

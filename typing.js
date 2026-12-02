@@ -20,11 +20,12 @@
 //   }
 // Answers are accepted in either language. Progress is stored per subject, deck and language.
 import { correctSound } from './sound.js?v=150';
-import { mountRewards } from './rewards.js?v=151';
+import { mountRewards } from './rewards.js?v=152';
+import { recordReview } from './streak.js';
 
-const BASE_STOP = ['artery', 'arteries', 'arterial', 'a', 'vein', 'veins', 'venous', 'v', 'nerve', 'nerves', 'n',
-  'muscle', 'muscles', 'm', 'the', 'of', 'and', 'arteria', 'arterias', 'veia', 'veias', 'nervo', 'nervos',
-  'musculo', 'musculos', 'de', 'do', 'da', 'dos', 'das', 'e', 'o', 'os', 'as'];
+const TYPE_STOP = new Set(['artery', 'arteries', 'arterial', 'a', 'vein', 'veins', 'venous', 'v', 'nerve', 'nerves', 'n',
+  'muscle', 'muscles', 'm', 'arteria', 'arterias', 'veia', 'veias', 'nervo', 'nervos', 'musculo', 'musculos']);
+const BASE_STOP = [...TYPE_STOP, 'the', 'of', 'and', 'de', 'do', 'da', 'dos', 'das', 'e', 'o', 'os', 'as'];
 
 export function normalize(text, stop = new Set(BASE_STOP)) {
   return String(text ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -46,7 +47,7 @@ export function distance(a, b) {
   return d[rows - 1][cols - 1];
 }
 
-export const tolerance = length => length < 5 ? 0 : length <= 8 ? 1 : length <= 14 ? 2 : 3;
+export const tolerance = length => length <= 6 ? 0 : length <= 10 ? 1 : length <= 16 ? 2 : 3;
 
 // candidates: [{ slot, keys: [normalized] }]; universe: every normalized answer key in the deck.
 // Accepts when the closest candidate is within tolerance and no other structure is as close.
@@ -67,6 +68,43 @@ export function judge(input, candidates, universe, stop) {
 const HINT_FULL = 0, HINT_FIRST = 1, HINT_LENGTH = 2, HINT_NONE = 3;
 const NEW_GAP_ACTIVE = 5; // how many items may be "in flight" before a new one is introduced
 const AIDED_GAP = 3, RELEARN_GAP = 8;
+
+// ---------- Spaced review across days ----------
+// srs[key] = { box, due: 'YYYY-MM-DD', last, attempts, lapses }, stored next to learned/weak/best.
+// A learned item returns after 1, 3, 7, 16 and 35 days; "Review today" asks the due ones with no help.
+const INTERVALS_T = [1, 3, 7, 16, 35];
+const REVIEW_MAX = 30;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const isObj = v => Boolean(v && typeof v === 'object' && !Array.isArray(v));
+const okDay = v => typeof v === 'string' && DAY_RE.test(v);
+export function day(offset = 0, now = new Date()) {
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+}
+// grade: 'new' (just learned) | 'good' (no help, no miss) | 'hard' (clue used) | 'miss'.
+export function srsGrade(entry, grade, now = new Date()) {
+  const today = day(0, now);
+  const prior = entry && typeof entry === 'object' ? entry : null;
+  const count = v => Number.isSafeInteger(v) && v >= 0 ? v : 0;
+  let box = Math.min(count(prior?.box), INTERVALS_T.length - 1);
+  let gap = 1;
+  if (grade === 'new') box = 0;
+  else if (grade === 'miss') box = 0;
+  else if (grade === 'good') { box = Math.min(INTERVALS_T.length - 1, box + 1); gap = INTERVALS_T[box]; }
+  return {
+    box, due: day(gap, now), last: today,
+    attempts: count(prior?.attempts) + 1,
+    lapses: count(prior?.lapses) + (grade === 'miss' ? 1 : 0),
+  };
+}
+// Learned keys that are due (a learned item without a record is due today), most overdue first.
+export function dueKeys(data, keys, today = day()) {
+  const learned = isObj(data?.learned) ? data.learned : {}, srs = isObj(data?.srs) ? data.srs : {};
+  const dueOf = k => okDay(srs[k]?.due) ? srs[k].due : today;
+  return keys.filter(k => learned[k] && dueOf(k) <= today)
+    .map((k, i) => ({ k, i, due: dueOf(k) }))
+    .sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : a.i - b.i).map(x => x.k);
+}
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const shuffle = list => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -99,16 +137,27 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
   const pt = lang === 'pt-BR';
   const T = (en, ptText) => pt ? ptText : en;
   const L = pair => Array.isArray(pair) ? (pt ? pair[1] ?? pair[0] : pair[0]) : pair;
-  let timer = null, previewTimer = null, lastPreviewAt = 0;
-  let deck = null, prepared = null, rw = null;
+  let timer = null, previewTimer = null, introTimer = null, lastPreviewAt = 0;
+  let deck = null, prepared = null, rw = null, shellAC = null;
 
   function prepare(d) {
     const stop = new Set([...BASE_STOP, ...(d.stop || []).map(w => normalize(w, new Set()))]);
+    const noTypeStop = new Set([...stop].filter(w => !TYPE_STOP.has(w)));
     const items = [];
-    const mk = (item, set) => ({
-      ...item, key: `${set.id}:${item.id}`, set,
-      slots: item.a.map((names, slot) => ({ slot, label: pt ? names[1] ?? names[0] : names[0], keys: [...new Set(names.map(n => normalize(n, stop)).filter(Boolean))] })),
-    });
+    const buildSlots = (item, activeStop) => item.a.map((names, slot) => ({
+      slot, label: pt ? names[1] ?? names[0] : names[0],
+      keys: [...new Set(names.map(n => normalize(n, activeStop)).filter(Boolean))],
+    }));
+    const hasSlotCollision = slots => {
+      const seen = new Set();
+      for (const s of slots) for (const k of s.keys) { if (seen.has(k)) return true; seen.add(k); }
+      return false;
+    };
+    const mk = (item, set) => {
+      let slots = buildSlots(item, stop), itemStop = null;
+      if (slots.length > 1 && hasSlotCollision(slots)) { slots = buildSlots(item, noTypeStop); itemStop = noTypeStop; }
+      return { ...item, key: `${set.id}:${item.id}`, set, slots, ...(itemStop ? { itemStop } : {}) };
+    };
     // `rev: { q, a, info? }` adds the reverse card (answer → question) as an item of its own.
     // In learn it unlocks only once the forward card is learned; in test both are shuffled apart.
     d.sets.forEach(set => set.items.forEach(item => {
@@ -121,12 +170,19 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
 
   const storeKeyFor = d => `typing1:${subject}:${d.id}:${lang}`;
   const storeKey = () => storeKeyFor(deck);
-  function loadFor(d) { try { return JSON.parse(localStorage.getItem(storeKeyFor(d))) || {}; } catch { return {}; } }
+  function loadFor(d) { try { const p = JSON.parse(localStorage.getItem(storeKeyFor(d))); return isObj(p) ? p : {}; } catch { return {}; } }
   function load() { return loadFor(deck); }
-  function save(data) { try { localStorage.setItem(storeKey(), JSON.stringify(data)); } catch { /* session only */ } }
+  function saveFor(d, data) { try { localStorage.setItem(storeKeyFor(d), JSON.stringify(data)); } catch { /* session only */ } }
+  function save(data) { saveFor(deck, data); }
   const learnedMap = () => load().learned || {};
 
-  function stopTimer() { rw?.destroy(); rw = null; if (timer) clearInterval(timer); timer = null; if (previewTimer) clearTimeout(previewTimer); previewTimer = null; }
+  function stopTimer() {
+    rw?.destroy(); rw = null;
+    if (timer) clearInterval(timer); timer = null;
+    if (previewTimer) clearTimeout(previewTimer); previewTimer = null;
+    if (introTimer) clearTimeout(introTimer); introTimer = null;
+    shellAC?.abort(); shellAC = null;
+  }
   function schedulePreview(fn) {
     if (previewTimer) clearTimeout(previewTimer);
     const wait = 100 - (Date.now() - lastPreviewAt);
@@ -135,20 +191,56 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
   }
 
   // ---------- deck list / deck home ----------
+  // Numeric percent for a 0..1 fraction: one decimal below 10%, whole numbers from 10% up.
+  const pctNumber = f => { const p = f * 100; return p < 10 ? Math.round(p * 10) / 10 : Math.round(p); };
+  // Thin per-deck rail. The fill starts at 0% and showDecks() eases it to `f` once it is in the DOM.
+  const deckRail = f => `<span class="ty-rail thin" aria-hidden="true"><span class="ty-rail-fill" data-fill="${f.toFixed(4)}" style="transform:scaleX(0)"></span></span>`;
   function showDecks() {
     stopTimer();
     onItem?.(null, { mode: 'idle' });
     if (decks.length === 1) return showDeck(decks[0]);
-    const deckCards = decks.map((d, i) => {
-      const learned = loadFor(d).learned || {};
+    const loc = pt ? 'pt-BR' : 'en-US';
+    const fmtPct = f => {
+      const p = f * 100;
+      return `${new Intl.NumberFormat(loc, { maximumFractionDigits: p < 10 ? 1 : 0 }).format(p)}%`;
+    };
+    // Read each deck's storage once; the per-deck cards, the totals and the global due count all reuse these reads.
+    const dataByDeck = new Map(decks.map(d => [d, loadFor(d)]));
+    const stats = decks.map(d => {
+      const learned = dataByDeck.get(d).learned || {};
       const keys = d.sets.flatMap(setKeys);
       const done = keys.filter(k => learned[k]).length;
-      const isDone = keys.length > 0 && done === keys.length;
-      return `<li><button class="ty-deck${isDone ? ' is-done' : ''}" data-deck="${i}"><span class="ty-deck-title">${esc(L(d.title))}</span><span class="ty-deck-meta">${done}/${keys.length}</span></button></li>`;
+      return {
+        done, total: keys.length,
+        isDone: keys.length > 0 && done === keys.length,
+        dueN: dueKeys(dataByDeck.get(d), keys).length,
+      };
+    });
+    const totalDone = stats.reduce((n, s) => n + s.done, 0);
+    const totalItems = stats.reduce((n, s) => n + s.total, 0);
+    const decksDone = stats.filter(s => s.isDone).length;
+    const frac = totalItems ? totalDone / totalItems : 0;
+    const allDue = globalDue(dataByDeck).length;
+    const deckCards = decks.map((d, i) => {
+      const s = stats[i];
+      const f = s.total ? s.done / s.total : 0;
+      return `<li><button class="ty-deck${s.isDone ? ' is-done' : ''}" data-deck="${i}"><span class="ty-deck-main"><span class="ty-deck-title">${esc(L(d.title))}</span>${deckRail(f)}</span><span class="ty-deck-meta">${s.dueN ? `<span class="ty-deck-due" title="${s.dueN} ${T('due today', 'para revisar hoje')}">${s.dueN}</span>` : ''}<span class="ty-deck-count">${s.isDone ? '✓' : `${s.done}<span class="ty-deck-total">/${s.total}</span>`}</span></span></button></li>`;
     }).join('');
+    const overallLabel = T('Overall progress', 'Progresso geral');
+    const summary = `<section class="ty-summary">
+      <div class="ty-summary-top"><span class="ty-summary-label">${overallLabel}</span><span class="ty-summary-raw">${totalDone.toLocaleString(loc)} / ${totalItems.toLocaleString(loc)} ${T('items learned', 'itens aprendidos')}</span></div>
+      <div class="ty-summary-value">${fmtPct(frac)}</div>
+      <div class="ty-rail" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctNumber(frac)}" aria-valuetext="${fmtPct(frac)}" aria-label="${overallLabel}"><span class="ty-rail-fill" data-fill="${frac.toFixed(4)}" style="transform:scaleX(0)"></span></div>
+      <div class="ty-summary-foot"><span>${decksDone} / ${decks.length} ${T('decks completed', 'decks concluídos')}</span><span class="ty-pill">${allDue} ${T('due today', 'para revisar hoje')}</span></div>
+    </section>`;
     root.innerHTML = `<div class="ty-wrap"><header class="ty-head">${onExit ? `<button class="ty-back" data-act="exit">← ${T('Back', 'Voltar')}</button>` : ''}<h1>${T('Typing drills', 'Treino de digitação')}</h1></header>
-      <ul class="ty-decks">${deckCards}</ul></div>`;
+      ${summary}
+      ${allDue ? `<div class="ty-actions"><button class="ty-btn primary" data-act="review-all">${T('Review everything due', 'Revisar tudo')} (${allDue})</button></div>` : ''}<ul class="ty-decks">${deckCards}</ul></div>`;
+    // Commit the 0% starting state, then ease every rail fill to its value (CSS handles reduced motion).
+    void root.offsetWidth;
+    root.querySelectorAll('[data-fill]').forEach(el => { el.style.transform = `scaleX(${el.dataset.fill})`; });
     root.querySelector('[data-act="exit"]')?.addEventListener('click', onExit);
+    root.querySelector('[data-act="review-all"]')?.addEventListener('click', startGlobalReview);
     root.querySelectorAll('[data-deck]').forEach(b => {
       const d = decks[+b.dataset.deck];
       const previewDeck = () => schedulePreview(() => onItem?.(null, { mode: 'preview', deck: d, label: L(d.title) }));
@@ -170,6 +262,7 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       return `<li class="ty-set ${done === total ? 'is-done' : ''}"><label><input type="checkbox" data-set="${esc(set.id)}" ${selected.has(set.id) ? 'checked' : ''}>
         <span class="ty-set-name">${esc(L(set.title))}</span><span class="ty-set-count">${done}/${total}</span></label></li>`;
     };
+    const dueNow = dueKeys(data, prepared.items.map(item => item.key));
     const allLearned = prepared.items.filter(item => learned[item.key]).length;
     const progress = prepared.items.length ? allLearned / prepared.items.length : 0;
     const best = data.best?.[[...selected].sort().join(',')];
@@ -179,11 +272,12 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
         <div class="ty-progress-wrap"><div class="ty-progress"><div class="ty-progress-fill" style="--progress:${progress}"></div></div><span class="ty-progress-label">${allLearned}/${prepared.items.length} ${T('learned', 'aprendidos')}</span></div></header>
       <ul class="ty-sets">${d.sets.map(setRow).join('')}</ul>
       <div class="ty-actions">
-        <button class="ty-btn primary" data-act="learn">${T('Start learning', 'Começar a aprender')}</button>
+        ${dueNow.length ? `<button class="ty-btn primary" data-act="review">${T('Review today', 'Revisar hoje')} (${dueNow.length})</button>` : ''}
+        <button class="ty-btn${dueNow.length ? '' : ' primary'}" data-act="learn">${T('Start learning', 'Começar a aprender')}</button>
         <button class="ty-btn" data-act="test">${T('Take test', 'Fazer teste')}</button>
         <button class="ty-btn" data-act="explore">${T('Browse terms', 'Ver termos')}</button>
       </div>
-      ${best ? `<p class="ty-best">${T('Best test for this selection', 'Melhor teste nesta seleção')}: ${best.pct}% · ${clock(best.secs)}${best.pct >= 90 ? ` · ${T('passed (≥ 90%)', 'aprovado (≥ 90%)')}` : ''}</p>` : ''}
+      ${best ? `<p class="ty-best">${T('Best test for this selection', 'Melhor teste nesta seleção')}: ${Number(best.pct) || 0}%, ${clock(Number(best.secs) || 0)}${Number(best.pct) >= 90 ? `, ${T('passed (≥ 90%)', 'aprovado (≥ 90%)')}` : ''}</p>` : ''}
       <button class="ty-link" data-act="reset">${T('Reset progress for this deck', 'Zerar progresso deste deck')}</button>
     </div>`;
     const pick = () => new Set([...root.querySelectorAll('[data-set]:checked')].map(i => i.dataset.set));
@@ -200,6 +294,7 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
     root.querySelector('[data-act="back"]')?.addEventListener('click', () => decks.length > 1 ? showDecks() : onExit());
     const scope = () => { const s = pick(); return s.size ? s : new Set(d.sets.map(x => x.id)); };
     root.querySelector('[data-act="learn"]').addEventListener('click', () => startLearn(scope()));
+    root.querySelector('[data-act="review"]')?.addEventListener('click', () => startLearn(scope(), dueKeys(load(), prepared.items.map(item => item.key)).slice(0, REVIEW_MAX), true));
     root.querySelector('[data-act="test"]').addEventListener('click', () => startTest(scope()));
     root.querySelector('[data-act="explore"]').addEventListener('click', () => showExplore(scope()));
     root.querySelector('[data-act="reset"]').addEventListener('click', () => {
@@ -210,24 +305,47 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
   // ---------- shared question view ----------
   // Logic line ("rule"): item.rule is an id into deck.rules or an [en, pt] pair; item.note or set.rule also work.
   // Shown on the Learn intro screen, on new or missed items, and after the answer.
-  const ruleText = r => !r ? '' : typeof r === 'string' ? (deck.rules?.[r] ? L(deck.rules[r]) : r) : L(r);
-  const ruleOf = item => ruleText(item.rule || item.note || item.set.rule);
+  const dOf = item => item.ctx?.deck || deck; // global review: every item brings its own deck
+  const ruleText = (r, d = deck) => !r ? '' : typeof r === 'string' ? (d?.rules?.[r] ? L(d.rules[r]) : r) : L(r);
+  const ruleOf = item => ruleText(item.rule || item.note || item.set.rule, dOf(item));
   const infoOf = item => (item.info ? L(item.info) : '');
+  // info: [en, pt, enLong?, ptLong?]: the short text shows first; "More" swaps in the long one (choice remembered).
+  const infoLongOf = item => (Array.isArray(item.info) && item.info.length > 2 ? (pt ? item.info[3] ?? item.info[2] : item.info[2]) : '');
+  const MORE_KEY = 'typing:infoLong';
+  let preferLong = localStorage.getItem(MORE_KEY) === '1';
+  // **term** marks high-yield words: escape first, then wrap (safe for innerHTML).
+  const hlHtml = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong class="ty-hl">$1</strong>');
+  const plainInfo = s => String(s ?? '').replace(/\*\*/g, '');
   // item.extra: true marks content beyond what was taught in class (still worth knowing).
   // item.warn: [en, pt] flags where the class material disagrees with the reference texts; it is shown with the answer.
   const showInfo = (el, item, on) => {
-    const t = infoOf(item); el.textContent = t; el.hidden = !t || !on;
+    const t = infoOf(item), long = infoLongOf(item); el.hidden = !t || !on;
+    el.replaceChildren();
+    const text = document.createElement('span'), btn = long ? document.createElement('button') : null;
+    const paint = () => { text.innerHTML = hlHtml(preferLong && long ? long : t); if (btn) btn.textContent = preferLong ? T('Less', 'Menos') : T('More', 'Mais'); };
+    el.append(text);
+    if (btn) {
+      btn.type = 'button'; btn.className = 'ty-info-more';
+      btn.addEventListener('click', e => { e.preventDefault(); preferLong = !preferLong; localStorage.setItem(MORE_KEY, preferLong ? '1' : '0'); paint(); });
+      el.append(' ', btn);
+    }
+    paint();
     const box = el.parentElement, tag = box.querySelector('[data-q="tag"]'), warn = box.querySelector('[data-q="warn"]');
     if (tag) tag.hidden = !item.extra;
     if (warn) { const w = item.warn ? L(item.warn) : ''; warn.querySelector('span').textContent = w; warn.hidden = !w || !on; }
   };
   const ruleKey = item => { const r = item.rule || item.note || item.set.rule; return !r ? '' : typeof r === 'string' ? r : r[0]; };
-  const isHtml = item => Boolean(item.html ?? item.set.html ?? deck.html);
+  const isHtml = item => Boolean(item.html ?? item.set.html ?? dOf(item).html);
   const setPrompt = (el, item) => { if (isHtml(item)) el.innerHTML = L(item.q); else el.textContent = L(item.q); };
   const plainPrompt = item => { const t = L(item.q); return isHtml(item) ? t.replace(/<[^>]*>/g, '') : t; };
   // Weak points: missed items, cleared after 2 help-free right answers.
-  function markWeak(key) { const d = load(); d.weak ||= {}; d.weak[key] = { ok: 0 }; save(d); }
-  function creditWeak(key) { const d = load(); if (d.weak?.[key]) { if (++d.weak[key].ok >= 2) delete d.weak[key]; save(d); } }
+  function markWeak(key, dk = deck) { const d = loadFor(dk); d.weak ||= {}; d.weak[key] = { ok: 0 }; saveFor(dk, d); }
+  function setSrs(key, grade, onlyIfMissing = false, dk = deck) {
+    const d = loadFor(dk); if (!isObj(d.srs)) d.srs = {};
+    if (onlyIfMissing && isObj(d.srs[key]) && okDay(d.srs[key].due)) return;
+    d.srs[key] = srsGrade(d.srs[key], grade); saveFor(dk, d);
+  }
+  function creditWeak(key, dk = deck) { const d = loadFor(dk); if (d.weak?.[key]) { if (++d.weak[key].ok >= 2) delete d.weak[key]; saveFor(dk, d); } }
   // Learn order: weak points first, then grouped by rule (in order of first appearance), then authored order.
   function learnOrder(items) {
     const weak = load().weak || {};
@@ -249,10 +367,10 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       ...rest.map(s => revealMissed ? `<li class="is-missed">${esc(s.label)}</li>` : '<li>?</li>'),
     ].join('');
   }
-  function questionShell({ mode, scope }) {
+  function questionShell({ mode, scope, global = false }) {
     root.innerHTML = `<div class="ty-wrap ty-run">
       <header class="ty-bar">
-        <button class="ty-back" data-act="quit">← ${esc(L(deck.title))}</button>
+        <button class="ty-back" data-act="quit">← ${esc(global ? T('All decks', 'Todos os decks') : L(deck.title))}</button>
         <div class="ty-stats"><span data-stat="acc">–</span><span data-stat="time">0:00</span><span data-stat="streak">0</span></div>
       </header>
       <div class="ty-progress-wrap"><div class="ty-progress"><div class="ty-progress-fill" data-stat="fill"></div></div><span class="ty-progress-label" data-stat="count"></span></div>
@@ -276,35 +394,66 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
         </div>
       </section>
     </div>`;
-    root.querySelector('[data-act="quit"]').addEventListener('click', () => showDeck(deck, scope));
+    root.querySelector('[data-act="quit"]').addEventListener('click', () => global ? showDecks() : showDeck(deck, scope));
     const q = name => root.querySelector(`[data-q="${name}"]`);
     const stat = name => root.querySelector(`[data-stat="${name}"]`);
     // Answer stays on screen until the user presses Enter or clicks Next.
+    shellAC?.abort();
+    shellAC = new AbortController();
+    const { signal } = shellAC;
     let pending = null;
     const nextBtn = () => root.querySelector('[data-act="next"]'); // live: the card can be re-rendered
     const go = () => { if (!pending) return; const fn = pending; pending = null; nextBtn().hidden = true; root.querySelector('.ty-field')?.classList.remove('is-locked', 'is-shown'); { const i = q('input'); if (i?.readOnly) { i.readOnly = false; i.value = ''; } } q('keys').innerHTML = `<kbd>Enter</kbd> ${T('to submit', 'para enviar')}`; fn(); };
-    root.addEventListener('click', e => { if (e.target.closest('[data-act="next"]')) go(); });
+    root.addEventListener('click', e => { if (e.target.closest('[data-act="next"]')) go(); }, { signal });
     const waitNext = (fn, shown) => { pending = fn; nextBtn().hidden = false; q('keys').innerHTML = `<kbd>Enter</kbd> ${T('for next', 'para a próxima')}`;
       const field = root.querySelector('.ty-field'), i = q('input');
       if (rw && shown != null && i) { i.value = shown; i.readOnly = true; q('ghost').textContent = ''; field?.classList.add('is-shown'); i.focus({ preventScroll: true }); }
       else { field?.classList.add('is-locked'); nextBtn().focus({ preventScroll: true }); } };
     const takeEnter = () => { if (!pending) return false; go(); return true; };
-    root.addEventListener('keydown', e => { if (e.key === 'Enter' && pending && e.target !== q('input')) { e.preventDefault(); go(); } });
-    return { q, stat, waitNext, takeEnter };
+    root.addEventListener('keydown', e => { if (e.key === 'Enter' && pending && e.target !== q('input')) { e.preventDefault(); go(); } }, { signal });
+    return { q, stat, waitNext, takeEnter, signal };
+  }
+
+  // ---------- Global review ----------
+  // Due items from every deck of the subject, mixed. Each item keeps its deck (ctx) and uid; grades go to that deck's own storage.
+  const prepCache = new Map();
+  const prepOf = d => { if (!prepCache.has(d)) prepCache.set(d, prepare(d)); return prepCache.get(d); };
+  // `dataByDeck` (optional) is a Map of already-loaded deck storage, so callers can avoid reading it twice.
+  function globalDue(dataByDeck) {
+    const out = [];
+    for (const d of decks) {
+      const data = dataByDeck?.get(d) ?? loadFor(d), keys = d.sets.flatMap(setKeys);
+      for (const k of dueKeys(data, keys)) out.push({ d, k, due: okDay(data.srs?.[k]?.due) ? data.srs[k].due : day() });
+    }
+    return out.sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
+  }
+  function startGlobalReview() {
+    const picked = globalDue().slice(0, REVIEW_MAX), items = [];
+    for (const { d, k } of picked) {
+      const p = prepOf(d), it = p.items.find(x => x.key === k);
+      if (it) items.push({ ...it, ctx: { deck: d, prepared: p }, uid: `${d.id}|${k}` });
+    }
+    if (!items.length) return showDecks();
+    startLearn(new Set(), items.map(it => it.uid), true, items);
   }
 
   // ---------- Learn ----------
   // mistakes: keys missed in the round just finished ("Learn from your mistakes", as on samplesize1).
   // Only those items are asked, learned or not, each owing two help-free right answers.
-  function startLearn(scope, mistakes = null) {
+  function startLearn(scope, mistakes = null, review = false, globalItems = null) {
     stopTimer();
+    // review: the due items of the deck, asked with no help; the first result of each one sets its next due date.
+    const graded = new Set();
+    const G = Boolean(globalItems), id = item => item.uid || item.key, dk = item => dOf(item);
+    const initState = () => review ? { hint: HINT_NONE, need: 1, isNew: false }
+      : mistakes ? { hint: HINT_FIRST, need: 2, isNew: true } : { hint: HINT_FULL, need: 1, isNew: true };
     const only = mistakes ? new Set(mistakes) : null;
-    const pool = prepared.items.filter(item => only ? only.has(item.key) : scope.has(item.set.id));
-    const data = load();
+    const pool = G ? globalItems : prepared.items.filter(item => only ? only.has(item.key) : scope.has(item.set.id));
+    const data = G ? { learned: {} } : load();
     data.learned ||= {};
     // Reverse cards wait until their forward card is learned, then drop into the queue at a random spot.
     const lockedRev = only ? [] : pool.filter(item => item.revOf && !data.learned[item.key] && !data.learned[item.revOf]);
-    const unseen = only ? shuffle(pool.slice()) : learnOrder(pool.filter(item => !data.learned[item.key] && !item.revOf));
+    const unseen = only ? (review ? spreadPairs(shuffle(pool.slice())) : shuffle(pool.slice())) : learnOrder(pool.filter(item => !data.learned[item.key] && !item.revOf));
     const missedKeys = new Set();
     const dropIn = item => { const lo = Math.min(2, unseen.length); unseen.splice(lo + Math.floor(Math.random() * (unseen.length - lo + 1)), 0, item); };
     pool.filter(item => item.revOf && !data.learned[item.key] && data.learned[item.revOf]).forEach(dropIn);
@@ -312,10 +461,11 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
     let schedule = []; // { item, due }
     let n = 0, answered = 0, firstTry = 0, streak = 0;
     const started = Date.now();
-    const { q, stat, waitNext, takeEnter } = questionShell({ mode: 'learn', scope });
+    const { q, stat, waitNext, takeEnter, signal } = questionShell({ mode: 'learn', scope, global: G });
     let input = q('input');
     let cur = null; // { item, filled:Set, aided, missed }
-    if (deck.rewards) rw = mountRewards({ deck, items: pool, learned: () => data.learned, lang });
+    const clearedMap = {};
+    if (!G && deck.rewards) rw = mountRewards({ deck, items: pool, learned: () => review ? clearedMap : data.learned, lang });
 
     const cleared = new Set(); // mistakes mode: items that paid back their two right answers
     const learnedCount = () => only ? cleared.size : pool.filter(item => data.learned[item.key]).length;
@@ -324,7 +474,7 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       stat('streak').textContent = `${T('streak', 'sequência')} ${streak}`;
       const done = learnedCount();
       stat('fill').style.setProperty('--progress', pool.length ? done / pool.length : 0);
-      stat('count').textContent = `${done}/${pool.length} ${T('learned', 'aprendidos')}`;
+      stat('count').textContent = `${done}/${pool.length} ${review ? T('reviewed', 'revisados') : T('learned', 'aprendidos')}`;
     }
     timer = setInterval(() => { stat('time').textContent = clock((Date.now() - started) / 1000); }, 1000);
 
@@ -334,19 +484,19 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       let pick = schedule.find(s => s.due <= n);
       if (!pick && schedule.length < NEW_GAP_ACTIVE && unseen.length) {
         const item = unseen.shift();
-        state.set(item.key, only ? { hint: HINT_FIRST, need: 2, isNew: true } : { hint: HINT_FULL, need: 1, isNew: true });
+        state.set(id(item), initState());
         pick = { item, due: n };
         schedule.push(pick);
       }
       if (!pick && schedule.length) pick = schedule[0];
       if (!pick && unseen.length) {
         const item = unseen.shift();
-        state.set(item.key, only ? { hint: HINT_FIRST, need: 2, isNew: true } : { hint: HINT_FULL, need: 1, isNew: true });
+        state.set(id(item), initState());
         pick = { item, due: n }; schedule.push(pick);
       }
       if (!pick) return finish();
       schedule = schedule.filter(s => s !== pick);
-      const st = state.get(pick.item.key);
+      const st = state.get(id(pick.item));
       q('fb').textContent = ''; q('fb').className = 'ty-feedback';
       cur = { item: pick.item, filled: new Map(), aided: st.hint < HINT_NONE, missed: false, isNew: st.isNew };
       st.isNew = false;
@@ -355,14 +505,14 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
 
     function remaining() { return cur.item.slots.filter(s => !cur.filled.has(s.slot)); }
     function paint() {
-      const st = state.get(cur.item.key);
+      const st = state.get(id(cur.item));
       { const rule = ruleOf(cur.item), el = q('rule'); el.textContent = rule; el.hidden = !rule || !(cur.isNew || cur.missed); }
       showInfo(q('info'), cur.item, cur.isNew || cur.missed);
       setPrompt(q('text'), cur.item);
       onItem?.(cur.item, { mode: 'learn', reveal: Boolean(cur.isNew || cur.missed) });
       const slots = cur.item.slots;
       renderSlots(q('slots'), cur.item, cur.filled);
-      const weakKeys = Object.keys(load().weak || {}).filter(k => pool.some(item => item.key === k));
+      const weakKeys = G ? [] : Object.keys(load().weak || {}).filter(k => pool.some(item => item.key === k));
       q('weak').textContent = weakKeys.length ? `${T('Weak points', 'Pontos fracos')}: ${weakKeys.length}` : '';
       rw?.current(cur.item, st.hint);
       const target = remaining()[0];
@@ -381,14 +531,17 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       if (!cur) return;
       const typed = input.value.trim();
       if (!typed) return;
-      const st = state.get(cur.item.key);
-      const already = judge(typed, cur.item.slots.filter(s => cur.filled.has(s.slot)), prepared.universe, prepared.stop);
-      const res = judge(typed, remaining(), prepared.universe, prepared.stop);
+      const st = state.get(id(cur.item));
+      const P = cur.item.ctx?.prepared || prepared;
+      const stop = cur.item.itemStop || P.stop;
+      const already = judge(typed, cur.item.slots.filter(s => cur.filled.has(s.slot)), P.universe, stop);
+      const res = judge(typed, remaining(), P.universe, stop);
       if (!res.ok && already.ok) { feedback(T(`Already have '${typed}'.`, `Já tem '${typed}'.`), ''); input.value = ''; paintGhost(); return; }
       if (!res.ok) {
         rw?.miss();
-        if (!cur.missed) markWeak(cur.item.key);
-        missedKeys.add(cur.item.key);
+        if (!cur.missed) markWeak(cur.item.key, dk(cur.item));
+        if (review && !graded.has(id(cur.item))) { graded.add(id(cur.item)); recordReview(); setSrs(cur.item.key, 'miss', false, dk(cur.item)); }
+        missedKeys.add(id(cur.item));
         cur.missed = true; cur.aided = true; streak = 0;
         st.need = 2;
         st.hint = Math.max(HINT_FULL, st.hint - 1);
@@ -404,6 +557,7 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       renderSlots(q('slots'), cur.item, cur.filled);
       paintGhost();
       answered++; if (!cur.missed) { firstTry++; streak++; }
+      if (review && !graded.has(id(cur.item))) { graded.add(id(cur.item)); recordReview(); setSrs(cur.item.key, cur.missed ? 'miss' : cur.aided ? 'hard' : 'good', false, dk(cur.item)); }
       rw?.hit(streak);
       { const rule = ruleOf(cur.item), el = q('rule'); el.textContent = rule; el.hidden = !rule; }
       showInfo(q('info'), cur.item, true);
@@ -414,20 +568,20 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
         schedule.push({ item: cur.item, due: n + AIDED_GAP });
         feedback('', '');
       } else {
-        creditWeak(cur.item.key);
+        creditWeak(cur.item.key, dk(cur.item));
         st.need -= 1;
         if (st.need <= 0) {
-          cleared.add(cur.item.key);
-          data.learned[cur.item.key] = 1; save({ ...load(), learned: data.learned });
+          cleared.add(id(cur.item)); clearedMap[id(cur.item)] = 1;
+          if (!review) { data.learned[cur.item.key] = 1; save({ ...load(), learned: data.learned }); setSrs(cur.item.key, 'new', true); }
           rw?.learned(cur.item);
           for (let k = lockedRev.length - 1; k >= 0; k--) if (lockedRev[k].revOf === cur.item.key) dropIn(lockedRev.splice(k, 1)[0]);
-          feedback(T('Marked as learned.', 'Marcado como aprendido.'), 'good');
+          feedback(review ? T('Reviewed.', 'Revisado.') : T('Marked as learned.', 'Marcado como aprendido.'), 'good');
         } else {
           schedule.push({ item: cur.item, due: n + RELEARN_GAP });
           feedback('', '');
         }
       }
-      const shown = cur.item.slots.map(s => s.label).join(' · ');
+      const shown = cur.item.slots.map(s => s.label).join(', ');
       cur = null;
       updateStats();
       waitNext(next, shown);
@@ -439,7 +593,7 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!takeEnter()) submit(); } });
       root.querySelector('[data-act="clue"]').addEventListener('click', () => {
         if (!cur) return;
-        const st = state.get(cur.item.key);
+        const st = state.get(id(cur.item));
         st.hint = Math.max(HINT_FULL, st.hint - 1);
         cur.aided = true;
         paint();
@@ -448,13 +602,16 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
     rebind();
     function finish() {
       stopTimer();
-      root.querySelector('.ty-card').innerHTML = `<h2 class="ty-q">${T('Selection complete.', 'Seleção concluída.')}</h2>
-        <p class="ty-sub">${T('Accuracy', 'Acerto')} ${answered ? Math.round(100 * firstTry / answered) : 100}% · ${clock((Date.now() - started) / 1000)}</p>
+      const stillDue = review ? (G ? globalDue().length : dueKeys(load(), prepared.items.map(item => item.key)).length) : 0;
+      root.querySelector('.ty-card').innerHTML = `<h2 class="ty-q">${review ? T('Review complete.', 'Revisão concluída.') : T('Selection complete.', 'Seleção concluída.')}</h2>
+        <p class="ty-sub">${T('Accuracy', 'Acerto')} ${answered ? Math.round(100 * firstTry / answered) : 100}%, ${clock((Date.now() - started) / 1000)}</p>
         ${missedKeys.size ? `<p class="ty-sub">${missedKeys.size} ${T('missed along the way', 'erradas no caminho')}</p>` : ''}
-        <div class="ty-actions"><button class="ty-btn primary" data-act="t">${T('Take test', 'Fazer teste')}</button>${missedKeys.size ? `<button class="ty-btn" data-act="m">${T('Learn from your mistakes', 'Aprender com os erros')} (${missedKeys.size})</button>` : ''}<button class="ty-btn" data-act="h">${T('Back to deck', 'Voltar ao deck')}</button></div>`;
-      root.querySelector('[data-act="t"]').addEventListener('click', () => startTest(scope));
+        ${stillDue ? `<p class="ty-sub">${stillDue} ${T('still due today', 'ainda para revisar hoje')}</p>` : ''}
+        <div class="ty-actions">${stillDue ? `<button class="ty-btn primary" data-act="c">${T('Continue review', 'Continuar revisão')} (${stillDue})</button>` : ''}${G ? '' : `<button class="ty-btn${stillDue ? '' : ' primary'}" data-act="t">${T('Take test', 'Fazer teste')}</button>`}${missedKeys.size && !G ? `<button class="ty-btn" data-act="m">${T('Learn from your mistakes', 'Aprender com os erros')} (${missedKeys.size})</button>` : ''}<button class="ty-btn${G && !stillDue ? ' primary' : ''}" data-act="h">${G ? T('Back to decks', 'Voltar aos decks') : T('Back to deck', 'Voltar ao deck')}</button></div>`;
+      root.querySelector('[data-act="c"]')?.addEventListener('click', () => G ? startGlobalReview() : startLearn(scope, dueKeys(load(), prepared.items.map(item => item.key)).slice(0, REVIEW_MAX), true));
+      root.querySelector('[data-act="t"]')?.addEventListener('click', () => startTest(scope));
       root.querySelector('[data-act="m"]')?.addEventListener('click', () => startLearn(scope, [...missedKeys]));
-      root.querySelector('[data-act="h"]').addEventListener('click', () => showDeck(deck, scope));
+      root.querySelector('[data-act="h"]').addEventListener('click', () => G ? showDecks() : showDeck(deck, scope));
       updateStats();
     }
     updateStats();
@@ -463,10 +620,10 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
     const card = root.querySelector('.ty-card'), saved = card.innerHTML;
     card.innerHTML = `<h2 class="ty-intro-title">${T('Rules for this selection', 'Regras desta seleção')}</h2>${rules.map(r => `<p class="ty-rule">${esc(r)}</p>`).join('')}
       <div class="ty-actions"><button class="ty-btn primary" data-act="go">${T('Start typing', 'Começar a digitar')}</button></div>`;
-    const go = () => { document.removeEventListener('keydown', onKey); card.innerHTML = saved; rebind(); next(); };
+    const go = () => { if (introTimer) clearTimeout(introTimer); introTimer = null; document.removeEventListener('keydown', onKey); if (!card.isConnected) return; card.innerHTML = saved; rebind(); next(); };
     const onKey = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
     card.querySelector('[data-act="go"]').addEventListener('click', go);
-    setTimeout(() => document.addEventListener('keydown', onKey), 0);
+    introTimer = setTimeout(() => { introTimer = null; if (!signal.aborted) document.addEventListener('keydown', onKey, { signal }); }, 0);
   }
 
   // ---------- Test ----------
@@ -510,13 +667,13 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       results.push({ item: cur.item, ok: false, typed, partial: cur.filled.size > 0 });
       renderSlots(q('slots'), cur.item, cur.filled, true);
       q('fb').className = 'ty-feedback bad';
-      q('fb').textContent = typed ? T(`Not “${typed}”. Answer: `, `Não é “${typed}”. Resposta: `) + cur.item.slots.map(s => s.label).join(' · ') : T('Answer: ', 'Resposta: ') + cur.item.slots.map(s => s.label).join(' · ');
+      q('fb').textContent = typed ? T(`Not “${typed}”. Answer: `, `Não é “${typed}”. Resposta: `) + cur.item.slots.map(s => s.label).join(', ') : T('Answer: ', 'Resposta: ') + cur.item.slots.map(s => s.label).join(', ');
       input.value = '';
       showInfo(q('info'), cur.item, true);
       { const rule = ruleOf(cur.item), el = q('rule'); el.textContent = rule; el.hidden = !rule; }
       onItem?.(cur.item, { mode: 'test', reveal: true });
       stats();
-      waitNext(() => { q('fb').textContent = ''; next(); }, cur.item.slots.map(s => s.label).join(' · '));
+      waitNext(() => { q('fb').textContent = ''; next(); }, cur.item.slots.map(s => s.label).join(', '));
     }
     input.addEventListener('keydown', e => {
       if (e.key !== 'Enter') return;
@@ -524,7 +681,11 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       if (takeEnter() || locked || !cur) return;
       const typed = input.value.trim();
       if (!typed) return;
-      const res = judge(typed, remaining(), prepared.universe, prepared.stop);
+      const P = cur.item.ctx?.prepared || prepared;
+      const stop = cur.item.itemStop || P.stop;
+      const already = judge(typed, cur.item.slots.filter(s => cur.filled.has(s.slot)), P.universe, stop);
+      const res = judge(typed, remaining(), P.universe, stop);
+      if (!res.ok && already.ok) { q('fb').className = 'ty-feedback'; q('fb').textContent = T(`Already have '${typed}'.`, `Já tem '${typed}'.`); input.value = ''; return; }
       if (!res.ok) return fail(typed);
       cur.filled.set(res.slot, true); input.value = '';
       if (remaining().length) { correctSound(); rw?.part(); paint(); return; }
@@ -536,7 +697,7 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       showInfo(q('info'), cur.item, true);
       { const rule = ruleOf(cur.item), el = q('rule'); el.textContent = rule; el.hidden = !rule; }
       onItem?.(cur.item, { mode: 'test', reveal: true });
-      waitNext(() => { q('fb').textContent = ''; next(); }, cur.item.slots.map(s => s.label).join(' · '));
+      waitNext(() => { q('fb').textContent = ''; next(); }, cur.item.slots.map(s => s.label).join(', '));
     });
     root.querySelector('[data-act="skip"]').addEventListener('click', () => { if (!locked && cur) fail(''); });
     function finish() {
@@ -544,6 +705,16 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       const secs = (Date.now() - started) / 1000;
       const right = results.filter(r => r.ok).length;
       const pct = order.length ? Math.round(100 * right / order.length) : 0;
+      { // Test results also feed the review schedule: a miss resets the item, a right answer on a due item promotes it.
+        const d = load(); if (!isObj(d.srs)) d.srs = {}; const today = day();
+        for (const r of results) {
+          const key = r.item.key, entry = d.srs[key];
+          if (!d.learned?.[key]) continue;
+          if (!r.ok) d.srs[key] = srsGrade(entry, 'miss');
+          else if ((okDay(entry?.due) ? entry.due : today) <= today) d.srs[key] = srsGrade(entry, 'good');
+        }
+        save(d);
+      }
       const data = load(); data.best ||= {};
       const k = [...scope].sort().join(',');
       const prev = data.best[k];
@@ -552,9 +723,9 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
       const missed = results.filter(r => !r.ok);
       // 3D recap: back to the front view, every structure of the test coloured by result (right / wrong / partly right).
       onItem?.(null, { mode: 'summary', deck, results: results.map(r => ({ item: r.item, state: r.ok ? 'ok' : r.partial ? 'part' : 'bad' })) });
-      root.querySelector('.ty-card').innerHTML = `<h2 class="ty-q">${pct}% · ${clock(secs)}${isBest ? ` · ${T('new best', 'novo recorde')}` : ''}${pct >= 90 ? ` · ✓ ${T('passed', 'aprovado')}` : ''}</h2>
-        <p class="ty-sub">${right}/${order.length} ${T('correct', 'certas')}${prev && !isBest ? ` · ${T('best', 'recorde')} ${prev.pct}% · ${clock(prev.secs)}` : ''}</p>
-        ${missed.length ? `<ul class="ty-missed">${missed.map(r => `<li><span>${esc(plainPrompt(r.item))}</span><strong>${esc(r.item.slots.map(s => s.label).join(' · '))}</strong></li>`).join('')}</ul>` : ''}
+      root.querySelector('.ty-card').innerHTML = `<h2 class="ty-q">${pct}%, ${clock(secs)}${isBest ? `, ${T('new best', 'novo recorde')}` : ''}${pct >= 90 ? ` ✓ ${T('passed', 'aprovado')}` : ''}</h2>
+        <p class="ty-sub">${right}/${order.length} ${T('correct', 'certas')}${prev && !isBest ? `, ${T('best', 'recorde')} ${Number(prev.pct) || 0}%, ${clock(Number(prev.secs) || 0)}` : ''}</p>
+        ${missed.length ? `<ul class="ty-missed">${missed.map(r => `<li><span>${esc(plainPrompt(r.item))}</span><strong>${esc(r.item.slots.map(s => s.label).join(', '))}</strong></li>`).join('')}</ul>` : ''}
         <div class="ty-actions">${missed.length ? `<button class="ty-btn primary" data-act="m">${T('Learn from your mistakes', 'Aprender com os erros')} (${missed.length})</button>` : ''}<button class="ty-btn ${missed.length ? '' : 'primary'}" data-act="again">${T('Test again', 'Testar de novo')}</button><button class="ty-btn" data-act="h">${T('Back to deck', 'Voltar ao deck')}</button></div>`;
       root.querySelector('[data-act="m"]')?.addEventListener('click', () => startLearn(scope, missed.map(r => r.item.key)));
       root.querySelector('[data-act="again"]').addEventListener('click', () => startTest(scope));
@@ -574,11 +745,26 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
         const answers = item.a.map(n => pt ? n[1] ?? n[0] : n[0]);
         const full = prepared.items.find(x => x.key === `${set.id}:${item.id}`);
         const rule = ruleOf(full);
-        const info = infoOf(full);
-        return `<li data-key="${esc(full.key)}" tabindex="0" data-text="${esc(normalize(plainPrompt(full) + ' ' + item.a.flat().join(' ') + ' ' + rule + ' ' + info))}" class="${learned[full.key] ? 'is-learned' : ''}"><span>${esc(plainPrompt(full))}${full.extra ? ` <small class="ty-tag">${T('Extra', 'Extra')}</small>` : ''}${rule ? `<small class="ty-rule-inline">${esc(rule)}</small>` : ''}${info ? `<small class="ty-info-inline">${esc(info)}</small>` : ''}${full.warn ? `<small class="ty-info-inline">⚠ ${esc(L(full.warn))}</small>` : ''}</span><strong>${esc(answers.join(' · '))}</strong></li>`;
+        const info = infoOf(full), infoL = infoLongOf(full);
+        const infoHtml = info ? `<small class="ty-info-inline"><span class="ty-info-s">${hlHtml(info)}</span>${infoL ? `<span class="ty-info-l" hidden>${hlHtml(infoL)}</span> <button type="button" class="ty-info-more ty-info-row" aria-expanded="false">${T('More', 'Mais')}</button>` : ''}</small>` : '';
+        return `<li data-key="${esc(full.key)}" tabindex="0" data-text="${esc(normalize(plainPrompt(full) + ' ' + item.a.flat().join(' ') + ' ' + rule + ' ' + plainInfo(info) + ' ' + plainInfo(infoL)))}" class="${learned[full.key] ? 'is-learned' : ''}"><span>${esc(plainPrompt(full))}${full.extra ? ` <small class="ty-tag">${T('Extra', 'Extra')}</small>` : ''}${rule ? `<small class="ty-rule-inline">${esc(rule)}</small>` : ''}${infoHtml}${full.warn ? `<small class="ty-info-inline">⚠ ${esc(L(full.warn))}</small>` : ''}</span><strong>${esc(answers.join(', '))}</strong></li>`;
       }).join('')}</ul></section>`).join('')}
     </div>`;
     root.querySelector('[data-act="back"]').addEventListener('click', () => showDeck(deck, scope));
+    // More/Less per row: delegated on the fresh .ty-wrap in the capture phase so the row's own click/keydown (pick) never fires.
+    const wrap = root.querySelector('.ty-wrap');
+    const isRowBtn = e => e.target.closest?.('.ty-info-row');
+    wrap.addEventListener('click', e => {
+      const b = isRowBtn(e); if (!b) return;
+      e.stopPropagation(); e.preventDefault();
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      const holder = b.closest('.ty-info-inline');
+      holder.querySelector('.ty-info-s').hidden = open;
+      holder.querySelector('.ty-info-l').hidden = !open;
+      b.setAttribute('aria-expanded', String(open));
+      b.textContent = open ? T('Less', 'Menos') : T('More', 'Mais');
+    }, true);
+    wrap.addEventListener('keydown', e => { if (isRowBtn(e) && (e.key === 'Enter' || e.key === ' ')) e.stopPropagation(); }, true);
     const pick = li => { const it = prepared.items.find(x => x.key === li.dataset.key); if (!it) return; root.querySelectorAll('.ty-explore li.is-active').forEach(x => x.classList.remove('is-active')); li.classList.add('is-active'); onItem?.(it, { mode: 'explore', reveal: true }); };
     root.querySelectorAll('.ty-explore li[data-key]').forEach(li => { li.addEventListener('click', () => pick(li)); li.addEventListener('keydown', e => { if (e.key === 'Enter') pick(li); }); });
     const filter = root.querySelector('.ty-filter');

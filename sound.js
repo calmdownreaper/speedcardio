@@ -87,15 +87,7 @@ export function streakSound(n) {
   tone(hz(s), 0, 0.5, 0.09, 'triangle');
   tone(hz(s + 12), 0.004, 0.25, 0.025);
 }
-export function missSound() { tone(233, 0, 0.3, 0.1, 'triangle'); tone(220, 0.09, 0.34, 0.09, 'triangle'); }
-// Going forward: two soft notes climbing. Going back: the same, lower and falling.
-export function clickSound() { tone(1180, 0, 0.035, 0.012, 'triangle'); tone(1570, 0.03, 0.045, 0.011, 'triangle'); }
-export function backSound() { tone(880, 0, 0.04, 0.013, 'triangle'); tone(660, 0.035, 0.055, 0.012, 'triangle'); }
-const isBack = el => /^\s*←/.test(el.textContent || '') || /\b(back|voltar)\b/i.test(`${el.getAttribute('aria-label') || ''} ${el.className || ''}`);
-
-
 export function milestoneSound() { [0, 4, 7, 12, 16].forEach((s, i) => tone(hz(s), i * 0.07, 0.7, 0.06, 'triangle')); }
-export function litSound() { tone(hz(24), 0, 0.9, 0.06); tone(hz(31), 0.09, 1.1, 0.05); }
 
 // Every text field answers typing with the soft key sound (throttled, so pages that also call keySound never double it).
 addEventListener('input', e => {

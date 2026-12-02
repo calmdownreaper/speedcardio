@@ -1,5 +1,5 @@
 import { COLORS, DECKS, DEFAULT_COLOR } from './subjects/cardio/data.js?v=115';
-import { ITEMS, answers, fold, initStudy, shuffle } from './study.js?v=115';
+import { ITEMS, answers, fold, initStudy, shuffle } from './study.js?v=116';
 
 const V = '?v=115';
 const MAX_QUESTIONS = 8;
@@ -23,10 +23,10 @@ const L = (en, pt) => (lang === 'pt-BR' ? pt : en);
 
 const STRINGS = {
   en: {
-    eyebrow: 'Cardio · Atlas',
+    eyebrow: 'Cardio, Atlas',
     title: 'Heart atlas',
     lede: 'Learn the heart, the aorta and the great vessels on the 3D model. Choose an area, read the names, then find them or type them from memory.',
-    metaCount: '{structures} structures · {areas} areas',
+    metaCount: '{structures} structures, {areas} areas',
     patientSides: 'L/R = patient’s',
     loading: 'Loading the 3D model…',
     viewerFailed: '3D view unavailable',
@@ -110,10 +110,10 @@ const STRINGS = {
     accentNames: ['Violet accent', 'Blue accent', 'Teal accent', 'Amber accent', 'Rose accent', 'Slate accent'],
   },
   'pt-BR': {
-    eyebrow: 'Cardio · Atlas',
+    eyebrow: 'Cardio, Atlas',
     title: 'Atlas do coração',
     lede: 'Aprenda o coração, a aorta e os grandes vasos no modelo 3D. Escolha uma área, leia os nomes e depois encontre-os ou digite-os de memória.',
-    metaCount: '{structures} estruturas · {areas} áreas',
+    metaCount: '{structures} estruturas, {areas} áreas',
     patientSides: 'D/E = do paciente',
     loading: 'Carregando o modelo 3D…',
     viewerFailed: 'Visão 3D indisponível',
@@ -828,7 +828,7 @@ function applyStaticText() {
   for (const element of $$('[data-i18n]')) element.textContent = t(element.dataset.i18n);
   for (const element of $$('[data-i18n-label]')) element.setAttribute('aria-label', t(element.dataset.i18nLabel));
   for (const element of $$('[data-i18n-title]')) element.title = t(element.dataset.i18nTitle);
-  document.title = `${t('title')} · SpeedCardio`;
+  document.title = `${t('title')}, SpeedCardio`;
   root.lang = lang;
   const back = $('#ah-back');
   back.href = `index.html?s=cardio${lang === 'pt-BR' ? '&lang=pt-BR' : ''}`;
@@ -991,7 +991,7 @@ function renderSession() {
 
   if (run.done) {
     host.innerHTML = `
-      <p class="eyebrow">${escapeHtml(t(run.mode === 'find' ? 'modeFind' : 'modeType'))} · ${escapeHtml(L(...area.label))}</p>
+      <p class="eyebrow">${escapeHtml(t(run.mode === 'find' ? 'modeFind' : 'modeType'))}, ${escapeHtml(L(...area.label))}</p>
       <h2>${escapeHtml(t('doneTitle'))}</h2>
       <p class="ah-score"><b>${run.correct}</b> / ${run.order.length} <span>${escapeHtml(t('withoutHelp'))}</span></p>
       <p class="ah-note">${escapeHtml(t('doneNote'))}</p>
@@ -1014,7 +1014,7 @@ function renderSession() {
     host.innerHTML = `
       <div class="ah-session-head">
         <div>
-          <p class="eyebrow">${escapeHtml(t('modeFind'))} · ${escapeHtml(L(...area.label))}</p>
+          <p class="eyebrow">${escapeHtml(t('modeFind'))}, ${escapeHtml(L(...area.label))}</p>
           <h2 id="ah-prompt" tabindex="-1">${escapeHtml(t('clickThe'))} <span class="ah-target">${escapeHtml(target.label)}</span></h2>
         </div>
         <p class="ah-step">${escapeHtml(t('questionOf', { i: step, n: total }))}</p>
@@ -1033,7 +1033,7 @@ function renderSession() {
   host.innerHTML = `
     <div class="ah-session-head">
       <div>
-        <p class="eyebrow">${escapeHtml(t('modeType'))} · ${escapeHtml(L(...area.label))}</p>
+        <p class="eyebrow">${escapeHtml(t('modeType'))}, ${escapeHtml(L(...area.label))}</p>
         <h2>${escapeHtml(t(target.kind === 'group' ? 'whichSet' : 'whichVessel'))}</h2>
       </div>
       <p class="ah-step">${escapeHtml(t('questionOf', { i: step, n: total }))}</p>
@@ -1322,7 +1322,7 @@ function loadViewer() {
   const fallback = $('#view-fallback');
   if (status) { status.hidden = false; status.textContent = t('loading'); }
   if (fallback) fallback.hidden = true;
-  loadPromise = import('./viewer.js?v=115').then(async ({ createViewer }) => {
+  loadPromise = import('./viewer.js?v=173').then(async ({ createViewer }) => {
     viewer = await createViewer(
       $('#view'),
       id => handlePick(id),

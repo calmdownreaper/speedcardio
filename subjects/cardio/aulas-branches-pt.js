@@ -61,7 +61,7 @@ export const BRANCHES_PT = {
   "Anterior scalene": "Escaleno anterior",
   "Middle scalene": "Escaleno médio",
   "Pectoralis minor": "Peitoral menor",
-  "Sternocleidomastoid": "Esternocleidomastóideo",
+  "Sternocleidomastoid": "Esternocleidomastoideo",
   "Part I is medial to the anterior scalene, part II behind it and part III lateral to it.": "A parte I fica medial ao escaleno anterior, a II atrás dele e a III lateral a ele.",
   "Subclavian branches": "Ramos da subclávia",
   "Which list gives the branches of the highlighted subclavian artery?": "Qual lista apresenta os ramos da artéria subclávia destacada?",

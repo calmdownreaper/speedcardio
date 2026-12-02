@@ -135,6 +135,7 @@ export const colors = {
   intercostals_external: '#b45f4f', intercostals_internal: '#a8544a', intercostals_innermost: '#9d4b43',
   diaphragm: '#b56755', transversus_thoracis: '#a95a4b', serratus_posterior_superior: '#bf6b56',
   serratus_posterior_inferior: '#a85448', levatores_costarum: '#b3624f',
+  latissimus_dorsi_muscle: '#bc6452', pectoralis_minor_muscle: '#a95146', subclavius_muscle: '#c26f5a',
 };
 
 export const markers = {
@@ -308,6 +309,36 @@ export const lessons = {
     origin: 'transverse processes of C7 and T1 to T11',
     insertion: 'posterior surface of the rib below, or the second rib below for the longi',
   },
+  latissimus_dorsi_muscle: {
+    lead: '**Latissimus dorsi** is the broad triangular muscle covering the lower back and converging on the humerus.',
+    where: 'Superficial across the lower thoracic and lumbar back, twisting around teres major to form the posterior axillary fold.',
+    relations: 'Overlies serratus posterior inferior and the lower erector spinae. Its tendon twists into the floor of the intertubercular sulcus.',
+    function: 'Extends, adducts and medially rotates the humerus, and raises the trunk toward the arm in climbing. Supplied by the thoracodorsal nerve (C6–C8).',
+    nerve: 'thoracodorsal nerve (C6, C7, C8)',
+    origin: 'spinous processes of T7 to T12, thoracolumbar fascia, iliac crest and inferior three or four ribs',
+    insertion: 'floor of the intertubercular sulcus of the humerus',
+    clinical: 'Its reliable thoracodorsal neurovascular pedicle makes it a workhorse myocutaneous flap in breast and chest-wall reconstruction.',
+  },
+  pectoralis_minor_muscle: {
+    lead: '**Pectoralis minor** is the thin triangular chest muscle lying deep to pectoralis major.',
+    where: 'Runs upward and laterally across the anterior chest wall from ribs 3 to 5 to the coracoid process.',
+    relations: 'The axillary artery and cords of the brachial plexus pass directly behind it; it divides the axillary artery into its three surgical parts.',
+    function: 'Stabilizes the scapula by drawing it anteriorly and inferiorly against the thoracic wall. Supplied by the medial pectoral nerve (C8, T1).',
+    nerve: 'medial pectoral nerve (C8, T1)',
+    origin: 'anterior surfaces of ribs 3 to 5 near their costal cartilages',
+    insertion: 'medial border and superior surface of the coracoid process of the scapula',
+    clinical: 'Tightness can compress the neurovascular bundle passing beneath its tendon, contributing to thoracic outlet syndrome.',
+  },
+  subclavius_muscle: {
+    lead: '**Subclavius** is the small horizontal muscle tucked beneath the clavicle.',
+    where: 'Lies between the inferior surface of the clavicle and the first rib, enclosed by the clavipectoral fascia.',
+    relations: 'Cushions the subclavian vessels and brachial plexus passing underneath the middle third of the clavicle.',
+    function: 'Anchors and depresses the clavicle, stabilizing the sternoclavicular joint during upper-limb movement. Supplied by the nerve to subclavius (C5, C6).',
+    nerve: 'nerve to subclavius (C5, C6)',
+    origin: 'junction of the first rib and its costal cartilage',
+    insertion: 'inferior surface of the middle third of the clavicle',
+    clinical: 'Protects the underlying subclavian vessels if the middle third of the clavicle fractures.',
+  },
 };
 
 export const lessonCues = {
@@ -329,6 +360,9 @@ export const lessonCues = {
   serratus_posterior_superior: 'Upper back muscle to ribs 2 to 5',
   serratus_posterior_inferior: 'Lower back muscle to ribs 9 to 12',
   levatores_costarum: 'Small fans from transverse processes to ribs',
+  latissimus_dorsi_muscle: 'Broad superficial lower-back muscle reaching the floor of the bicipital groove',
+  pectoralis_minor_muscle: 'Deep anterior chest triangle from ribs 3 to 5 to the coracoid process',
+  subclavius_muscle: 'Small muscle tucked under the collarbone from the first rib',
 };
 
 export const roundClues = {
@@ -350,6 +384,9 @@ export const roundClues = {
   serratus_posterior_superior: 'The thin muscle from the lower neck spines to the upper ribs, deep to the shoulder blade.',
   serratus_posterior_inferior: 'The thin muscle from the lower thoracic spines to the lowest ribs.',
   levatores_costarum: 'The small fan-shaped muscles from transverse processes to the rib below.',
+  latissimus_dorsi_muscle: 'The broad lower-back muscle that forms the posterior axillary fold and inserts in the bicipital groove.',
+  pectoralis_minor_muscle: 'The deep anterior chest muscle from ribs 3 to 5 to the coracoid process that divides the axillary artery.',
+  subclavius_muscle: 'The small muscle between the first rib and the underside of the collarbone.',
 };
 
 export const content = {

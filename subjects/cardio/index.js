@@ -14,10 +14,10 @@ import { CARDIOGENESIS_AULAS, CARDIOGENESIS_AULAS_PT } from './aulas-cardiogenes
 import { RESP1_AULAS, RESP1_AULAS_PT } from './aulas-resp1.js?v=160';
 import { RESP2_AULAS, RESP2_AULAS_PT } from './aulas-resp2.js?v=160';
 import { ARTERY_TREE, ARTERY_TREE_PT } from './aulas-artery-tree.js?v=160';
-import { BRANCHES_PT } from './aulas-branches-pt.js?v=160';
+import { BRANCHES_PT } from './aulas-branches-pt.js?v=161';
 import { createBloodFlowDrill } from './aulas-bloodflow.js?v=160';
 import { createAulaSequences } from './aulas-sequences.js?v=160';
-import { NOTES, NOTES_PT } from './notes.js?v=160';
+import { NOTES, NOTES_PT } from './notes.js?v=161';
 
 const ITEMS = Object.fromEntries(DECKS.flatMap(deck => deck.itens.map(item => [item.id, { ...item, deck }])));
 

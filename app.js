@@ -1,22 +1,22 @@
 import { correctSound, isMuted, keySound, setMuted, wrongKeySound } from './sound.js?v=150';
-import { createEngine } from './aulas-engine.js?v=115';
-import { SUBJECTS, subjectFromUrl, subjectUrl } from './subjects/registry.js?v=161';
+import { createEngine } from './aulas-engine.js?v=116';
+import { SUBJECTS, subjectFromUrl, subjectUrl } from './subjects/registry.js?v=162';
 import {
   IDS, ITEMS, LEVELS, REGIONS, REGION_CONTEXT, ROUND_NAMES, Recall, day, fold, gradeCard, initStudy, matchDaily,
   readProgress, recordLaterRecall, saveProgress as writeProgress, shuffle, streak,
-} from './study.js?v=115';
+} from './study.js?v=116';
 
 // Boot the selected subject before any UI state is derived. Start fetching the
 // viewer module and model assets in parallel so the 3D scene doesn't wait on
 // the subject pack waterfall.
 const V = '?v=115';
-const VIEWER_VERSION = '?v=168';
+const VIEWER_VERSION = '?v=173';
 const subjectId = subjectFromUrl();
 const subject = SUBJECTS.find(entry => entry.id === subjectId) || SUBJECTS[0];
 let viewerModulePromise = import(`./viewer.js${VIEWER_VERSION}`);
 const preloadManifestUrl = { msk: './msk/models.json', gastro: './gastro/models.json' }[subject.id] || './models.json';
 let modelPreload = {
-  manifest: fetch(`${preloadManifestUrl}${subject.id === 'cardio' ? V : '?v=150'}`, { cache: 'force-cache' }).then(r => {
+  manifest: fetch(`${preloadManifestUrl}${subject.id === 'cardio' ? V : '?v=151'}`, { cache: 'force-cache' }).then(r => {
     if (!r.ok) throw new Error('Model index unavailable');
     return r.json();
   }).catch(() => null),
@@ -39,18 +39,22 @@ initStudy(pack);
 if (localization) localization.installInterfaceTranslation();
 document.documentElement.dataset.subject = pack.id;
 
-// MSK splits "All structures" into a bone atlas and a muscle recall. Bone ids
-// live in the atlas data module; the muscle list is authored separately.
+// MSK splits "All structures" into a bone atlas, a muscle atlas and a muscle
+// recall. Bone and muscle atlas ids live in their atlas data modules; the
+// muscle recall list is authored separately.
 let BONE_IDS = [];
 let LEGACY_BONE_IDS = [];
+let MUSCLE_IDS = [];
 let PRACTICE_MUSCLES = [];
 if (subject.id === 'msk') {
-  const [boneAtlas, muscleList] = await Promise.all([
-    import('./subjects/msk/bone-atlas.js?v=3').catch(() => null),
+  const [boneAtlas, muscleAtlas, muscleList] = await Promise.all([
+    import('./subjects/msk/bone-atlas.js?v=4').catch(() => null),
+    import('./subjects/msk/muscle-atlas.js?v=1').catch(() => null),
     import('./subjects/msk/practice-muscles.js?v=2').catch(() => null),
   ]);
   BONE_IDS = boneAtlas?.BONE_IDS || [];
   LEGACY_BONE_IDS = boneAtlas?.LEGACY_BONE_IDS || [];
+  MUSCLE_IDS = muscleAtlas?.MUSCLE_IDS || [];
   PRACTICE_MUSCLES = muscleList?.PRACTICE_MUSCLES || [];
 }
 
@@ -329,7 +333,8 @@ function render({ top = false, activate = false } = {}) {
 function setModel(ids, options = {}) {
   const valid = sequence => [...new Set((sequence || []).filter(id => ITEMS[id]))];
   const focus = valid(options.focus);
-  model = { ...options, ids: valid(ids), focus, context: valid(options.context), anchors: markerAnchors(focus) };
+  const context = [...new Set((options.context || []).filter(Boolean))];
+  model = { ...options, ids: valid(ids), focus, context, anchors: markerAnchors(focus) };
 }
 
 // Point markers name the bones they sit on or connect. Those bones stay
@@ -411,7 +416,7 @@ function syncModelStatus() {
 }
 
 function stepSnapshot() {
-  return { ids: [...model.ids], context: [...(model.context || [])], focus: [...model.focus], close: model.close, title: model.title, view: model.view };
+  return { ids: [...model.ids], context: [...(model.context || [])], focus: [...model.focus], close: model.close, frameFocus: model.frameFocus, title: model.title, view: model.view };
 }
 function syncTermFocusUI(activeId) {
   for (const el of document.querySelectorAll('.term-3d')) {
@@ -450,8 +455,8 @@ function focusStructure(id) {
 }
 function restoreStepView() {
   if (!model?.step) return;
-  const { ids, context, focus, close, title, view } = model.step;
-  model = { ...model, ids, context, focus, close, title, view, clickedFocus: false };
+  const { ids, context, focus, close, frameFocus, title, view } = model.step;
+  model = { ...model, ids, context, focus, close, frameFocus, title, view, clickedFocus: false };
   delete model.step;
   updateModel(true);
   syncTermFocusUI(null);
@@ -589,7 +594,7 @@ function levelContext(level, { subtleArteries = [], arteryColors = {} } = {}) {
   if (level.id === 'valvas-2') {
     extras.subtleContext = ['aoasc', 'tp'];
     extras.subtleContextOpacity = .24;
-    extras.orientHint = language === 'pt-BR' ? 'Anterior: pulmonar · Posterior: aórtica' : 'Anterior: pulmonary · Posterior: aortic';
+    extras.orientHint = language === 'pt-BR' ? 'Anterior: pulmonar, Posterior: aórtica' : 'Anterior: pulmonary, Posterior: aortic';
     extras.orientHintForView = 'sup';
   } else if (subtleArteries.length) {
     extras.subtleContext = subtleArteries;
@@ -754,7 +759,7 @@ function renderLesson() {
     const clinical = LESSONS[id]?.clinical || detailFor(id).clinical;
     const pair = level.region === 'veias' ? VEIN_ARTERY_PAIRS[id] : null;
     return `<div class="prompt lesson-structure">${top}
-      <div class="eyebrow">${memorize ? 'Memorize' : 'Learn'} · ${escape(level.title)} · ${index + 1} of ${total}</div>
+      <div class="eyebrow">${memorize ? 'Memorize' : 'Learn'}, ${escape(level.title)}, ${index + 1} of ${total}</div>
       <h1>${swatch(level, id, chipColor(id))}${escape(item.pt)}${item.tag ? ` <small translate="no">${escape(item.tag)}</small>` : ''}${item.abbr ? ` <small class="clinical-abbr" translate="no">${escape(item.abbr)}</small>` : ''}</h1>
       ${meaningMarkup(id)}
       ${lungSeg ? lobeLegendMarkup() : ''}
@@ -798,7 +803,7 @@ function renderLesson() {
       render();
     };
     return `<div class="prompt lesson-find">${top}
-      <div class="eyebrow">${memorize ? 'Memorize' : 'Learn'} · Find them · ${found.length} of ${order.length}</div>
+      <div class="eyebrow">${memorize ? 'Memorize' : 'Learn'}, Find them, ${found.length} of ${order.length}</div>
       <h1>${allFound ? 'All found' : `Click the <span class="target-name">${escape(ITEMS[target].pt)}</span>`}</h1>
       ${lungSeg ? lobeLegendMarkup() : ''}
       <p class="support">${!ready ? 'Loading the 3D region…' : allFound ? completion : 'Rotate or zoom if it is hidden. Wrong clicks tell you what you touched.'}</p>
@@ -822,7 +827,7 @@ function renderLesson() {
   if (stage === 'contrast' && contrast) {
     levelModel(level, { view: teachingView(contrast.a), controls: true, explore: true, focus: [contrast.a, contrast.b], close: true, markerLabels: true });
     return `<div class="prompt lesson-contrast">${top}
-      <div class="eyebrow">${escape(level.title)} · Don’t mix them up</div>
+      <div class="eyebrow">${escape(level.title)}, Don’t mix them up</div>
       <h1>${escape(contrast.title)}</h1>
       <p class="contrast-text">${escape(contrast.text)}</p>
       <div class="chips">${[contrast.a, contrast.b].filter(id => ITEMS[id]).map(id => chip(id, false, () => focusStructure(id))).join('')}</div>
@@ -839,7 +844,7 @@ function renderLesson() {
     const wrong = check.results.filter(result => !result.correct);
     levelModel(level, { view: lessonView(level), controls: true, explore: true, paletteAll: true, layout: 'study-layout lesson-check', markerLabels: true });
     return `<div class="prompt lesson-done">${top}
-      <div class="eyebrow">${escape(level.title)} · Check complete</div>
+      <div class="eyebrow">${escape(level.title)}, Check complete</div>
       <h1><span class="${score === check.results.length ? 'good' : ''}">${score}</span> of ${check.results.length} correct</h1>
       ${wrong.length
         ? `<div class="check-hints"><h2>One more look before Round 1</h2><ul>${wrong.map(result =>
@@ -873,7 +878,7 @@ function renderLesson() {
       render({ top: true, activate: true });
     };
     return `<div class="prompt lesson-check">${top}
-      <div class="eyebrow">${escape(level.title)} · Question ${check.index + 1} of ${check.questions.length}</div>
+      <div class="eyebrow">${escape(level.title)}, Question ${check.index + 1} of ${check.questions.length}</div>
       ${quizMarkup(question, activity)}
       <div class="actions">${activity.answer !== undefined
         ? button(check.index + 1 === check.questions.length ? 'Finish check' : 'Next question', next, { class: 'primary', key: 'Enter', iconEnd: 'arrow-right' }) : ''}</div>
@@ -882,12 +887,12 @@ function renderLesson() {
 
   levelModel(level, { view: lessonView(level), controls: true, explore: true, paletteAll: !lungSeg, markerLabels: true, veinContext: veinContextFor(level.ids) });
   return `<div class="prompt lesson-overview">${top}
-    <div class="eyebrow">${escape(regions[level.region]?.title || '')} · Learn</div>
+    <div class="eyebrow">${escape(regions[level.region]?.title || '')}, Learn</div>
     <h1>${escape(level.title)}</h1>
     <p class="lesson-body">${escape(overviewFor(level))}</p>
     ${lungSeg ? lobeLegendMarkup() : ''}
     ${level.id === 'camaras-1' ? paredevHintMarkup() : ''}
-    ${level.region === 'veias' ? `<div class="pair-badge">${language === 'pt-BR' ? 'Pares venosos-arteriais:' : 'Vein–artery pairs:'} <span translate="no">${language === 'pt-BR' ? 'Magna ↔ DA/Cx · Média ↔ DP · Parva ↔ ACD' : 'Great ↔ LAD/LCx · Middle ↔ PDA · Small ↔ RCA'}</span></div>${veinToggleMarkup()}` : ''}
+    ${level.region === 'veias' ? `<div class="pair-badge">${language === 'pt-BR' ? 'Pares venosos-arteriais:' : 'Vein–artery pairs:'} <span translate="no">${language === 'pt-BR' ? 'Magna ↔ DA/Cx, Média ↔ DP, Parva ↔ ACD' : 'Great ↔ LAD/LCx, Middle ↔ PDA, Small ↔ RCA'}</span></div>${veinToggleMarkup()}` : ''}
     <h2 class="legend-title">${plural(total, 'structure')} in this level</h2>
     <div class="chips legend">${level.ids.map(id => chip(id, false, () => focusStructure(id))).join('')}</div>
     <p class="support">${lungSeg ? (language === 'pt-BR' ? 'As cores representam os lobos pulmonares. Clique em um nome para destacar o segmento isolado.' : 'Colours match the lung lobes. Click a name to highlight that segment alone.') : 'Each colour stays with its structure for the whole lesson. Click a name to light it alone.'}</p>
@@ -1050,7 +1055,7 @@ function renderMapPractice({ nextAula, next, troubleCount }) {
     </li>`;
   return `<ul class="mode-list" aria-label="Study modes">
         ${troubleCount ? modeRow('crosshair', aulaText('Trouble spots', 'Pontos fracos'),
-          `<span translate="no">${aulaText(`${troubleCount} questions to fix · each leaves after 2 right in a row`, `${troubleCount} questões para corrigir · cada uma sai após 2 acertos seguidos`)}</span>`,
+          `<span translate="no">${aulaText(`${troubleCount} questions to fix, each leaves after 2 right in a row`, `${troubleCount} questões para corrigir, cada uma sai após 2 acertos seguidos`)}</span>`,
           button(aulaText('Practise', 'Praticar'), startTrouble, { class: 'primary' }), true) : ''}
         ${nextAula && modeRow('arrow-right', next ? escape(next.title) : LEVELS.some(l => l.bonus) ? 'Required levels passed' : 'All levels passed',
           next?.id === 'orientation' ? 'Start here: directions and landmarks.' : '',
@@ -1061,15 +1066,18 @@ function renderMapPractice({ nextAula, next, troubleCount }) {
           : aulaText('Follow cardiac development by week.', 'Acompanhe o desenvolvimento cardíaco semana a semana.'),
           button(aulaText('Open', 'Abrir'), () => startAula(sequence)))).join('')}
         ${TERRITORIES.length ? modeRow('crosshair', 'Coronary territories', 'Match each wall to its artery.', button(aulaText('Open', 'Abrir'), startTerritories)) : ''}
-        ${SLIDE_QUESTIONS.length ? modeRow('book', "Professor's slides", `<span translate="no">${aulaText(`${slidesMastered()} questions mastered`, `${slidesMastered()} questões dominadas`)}</span>`, button(aulaText('Open', 'Abrir'), startSlides)) : ''}
+        ${AULAS.length && SLIDE_QUESTIONS.length ? modeRow('book', "Professor's slides", `<span translate="no">${aulaText(`${slidesMastered()} questions mastered`, `${slidesMastered()} questões dominadas`)}</span>`, button(aulaText('Open', 'Abrir'), startSlides)) : ''}
         ${SUPPLY_BLOCKS.length ? modeRow('route', aulaText('Supply guide: branching and territories', 'Guia de vascularização: ramificações e territórios'), aulaText('Arteries, veins and nerves of each organ, the branching trees and the territories, without unlocking the course.', 'Artérias, veias e nervos de cada órgão, as árvores de ramificação e os territórios, sem precisar destravar o curso.'), button(aulaText('Open', 'Abrir'), startSupply)) : ''}
         ${BRANCHES.length ? modeRow('route', 'Artery branching', 'Where each artery comes from, what it divides into, where it changes name.', button(aulaText('Open', 'Abrir'), startBranching)) : ''}
         ${pack.id === 'cardio' ? modeRow('layers', aulaText('Vessel atlas', 'Atlas dos vasos'), aulaText('Areas of study, key vessels and grouped entries.', 'Áreas de estudo, vasos principais e entradas agrupadas.'), button(aulaText('Open vessel atlas', 'Abrir atlas dos vasos'), () => { const u = new URL('./atlas-heart.html', location.href); u.searchParams.set('s', 'cardio'); if (language === 'pt-BR') u.searchParams.set('lang', 'pt-BR'); location.href = u.toString(); }, { iconEnd: 'arrow-right' })) : ''}
         ${modeRow('calendar', 'Structure of the day', 'One structure from memory.', button('Recall', () => startDailyStructure()))}
         ${pack.id === 'msk'
-          ? `${modeRow('layers', aulaText('Bones', 'Ossos'), `<span translate="no">${BONE_IDS.length} ${aulaText('bone meshes', 'malhas ósseas')} · ${aulaText('areas of study, key bones and grouped entries.', 'áreas de estudo, ossos principais e entradas agrupadas.')}</span>`, button(aulaText('Open bone atlas', 'Abrir atlas dos ossos'), openBoneAtlas, { iconEnd: 'arrow-right' }))}
-            ${modeRow('rotate-cw', aulaText('Muscles', 'Músculos'), `<span translate="no">${musclePracticeIds().length} ${aulaText('muscles', 'músculos')} · ${aulaText('one continuous recall.', 'uma recordação contínua.')}</span>`, button(aulaText('Recall muscles', 'Recordar músculos'), startMuscleRecall))}`
-          : modeRow('rotate-cw', 'All structures', `${IDS.length} structures · one continuous recall, including unstudied material.`, button('Recall all', () => startFullRecall()))}
+          ? `${modeRow('layers', aulaText('Bones', 'Ossos'), `<span translate="no">${BONE_IDS.length} ${aulaText('bone meshes', 'malhas ósseas')}, ${aulaText('areas of study, key bones and grouped entries.', 'áreas de estudo, ossos principais e entradas agrupadas.')}</span>`, button(aulaText('Open bone atlas', 'Abrir atlas dos ossos'), openBoneAtlas, { iconEnd: 'arrow-right' }))}
+            ${modeRow('layers', aulaText('Muscle atlas', 'Atlas dos músculos'), MUSCLE_IDS.length
+              ? `<span translate="no">${MUSCLE_IDS.length} ${aulaText('muscle meshes', 'malhas musculares')}, ${aulaText('areas of study, key muscles and bilateral meshes.', 'áreas de estudo, músculos principais e malhas bilaterais.')}</span>`
+              : aulaText('Areas of study, key muscles and bilateral meshes.', 'Áreas de estudo, músculos principais e malhas bilaterais.'), button(aulaText('Open muscle atlas', 'Abrir atlas dos músculos'), openMuscleAtlas, { iconEnd: 'arrow-right' }))}
+            ${modeRow('rotate-cw', aulaText('Muscles', 'Músculos'), `<span translate="no">${musclePracticeIds().length} ${aulaText('muscles', 'músculos')}, ${aulaText('one continuous recall.', 'uma recordação contínua.')}</span>`, button(aulaText('Recall muscles', 'Recordar músculos'), startMuscleRecall))}`
+          : modeRow('rotate-cw', 'All structures', `${IDS.length} structures, one continuous recall, including unstudied material.`, button('Recall all', () => startFullRecall()))}
       </ul>`;
 }
 
@@ -1534,8 +1542,8 @@ function renderAulas() {
     const misses = session.answers.filter(answer => !answer.correct).map(answer => aulaItems(block).find(question => question.id === answer.id)).filter(Boolean);
     aulaResultScene(block, session);
     return `<div class="screen aulas-screen result" translate="no">${header}
-      <h1>${passed ? icon('check', 24) : ''} ${score}% · ${passed ? aulaText('Passed', 'Aprovado') : aulaText('Try again', 'Tente novamente')}</h1>
-      <p>${aulaText(`${correct} of ${total} correct · ${studyTime(elapsedMs / 1000)} · Best: ${record?.bestScore ?? score}%`, `${correct} de ${total} acertos · ${studyTime(elapsedMs / 1000)} · Melhor resultado: ${record?.bestScore ?? score}%`)}</p>
+      <h1>${passed ? icon('check', 24) : ''} ${score}%, ${passed ? aulaText('Passed', 'Aprovado') : aulaText('Try again', 'Tente novamente')}</h1>
+      <p>${aulaText(`${correct} of ${total} correct, ${studyTime(elapsedMs / 1000)}, Best: ${record?.bestScore ?? score}%`, `${correct} de ${total} acertos, ${studyTime(elapsedMs / 1000)}, Melhor resultado: ${record?.bestScore ?? score}%`)}</p>
       <p>${aulaText('Passing score: 90%.', 'Nota para aprovação: 90%.')}</p>
       <div class="actions">${back}
         ${button(aulaText('Practise again', 'Praticar de novo'), () => changeAulaStage('practice', { fresh: true }))}
@@ -1592,11 +1600,11 @@ function renderAulas() {
     return new Set(wrongs.filter(i => i !== keepWrong));
   })();
   const studyCard = !testing ? matchCard(block, question) : null;
-  const studyCardBody = c => `<strong>${escape(c.title)}${c.ref ? ` · Slide ${escape(c.ref)}` : ''}</strong>${cardText(c, { link3d: Boolean(feedback) })}${c.confusion ? `<p class="muted"><strong>${aulaText('Common confusion', 'Confusão comum')}:</strong> ${richText(c.confusion, { link3d: Boolean(feedback) })}</p>` : ''}`;
+  const studyCardBody = c => `<strong>${escape(c.title)}${c.ref ? `, Slide ${escape(c.ref)}` : ''}</strong>${cardText(c, { link3d: Boolean(feedback) })}${c.confusion ? `<p class="muted"><strong>${aulaText('Common confusion', 'Confusão comum')}:</strong> ${richText(c.confusion, { link3d: Boolean(feedback) })}</p>` : ''}`;
   const learned = new Set(session.answers.filter(answer => answer.correct && !answer.assisted).map(answer => answer.id)).size;
   const count = testing ? `${session.index + 1}/${session.total}` : aulaText(`${learned}/${session.total} learned`, `${learned}/${session.total} aprendidos`);
   return `<div class="screen aulas-screen prompt" translate="no">${header}
-    <p class="aulas-count">${count}${testing ? ' · <time id="aulas-timer"></time>' : ''}</p>
+    <p class="aulas-count">${count}${testing ? ', <time id="aulas-timer"></time>' : ''}</p>
     <h1>${escape(block.title)}</h1>
     <div class="quiz"><p class="question">${escape(question.q)}</p>
       ${hint === 3 && !feedback ? `<form class="aulas-retype">
@@ -1609,7 +1617,7 @@ function renderAulas() {
           class: `option ${feedback && index === question.answer ? 'option-correct' : feedback && index === feedback.index ? 'option-wrong' : eliminated.has(index) ? 'option-eliminated' : ''}`, disabled: Boolean(feedback) || eliminated.has(index) })).join('')}</div>`}
       ${feedback ? `<div id="aulas-focus-bar" class="aulas-focus-bar" hidden></div><p class="aulas-confusion" role="status"><strong>${right ? aulaText('Correct.', 'Correto.') : aulaText('Review the answer.', 'Revise a resposta.')}</strong>
         ${richText(question.why)} ${!right || hint ? aulaText('You will see this question again.', 'Esta questão vai voltar na fila.') : ''}</p>
-        ${!right && studyCard ? `<details class="aulas-study-ref"><summary>${aulaText('Review study card', 'Rever cartão de estudo')}${studyCard.ref ? ` · Slide ${escape(studyCard.ref)}` : ''}</summary>${studyCardBody(studyCard)}</details>` : ''}` : ''}
+        ${!right && studyCard ? `<details class="aulas-study-ref"><summary>${aulaText('Review study card', 'Rever cartão de estudo')}${studyCard.ref ? `, Slide ${escape(studyCard.ref)}` : ''}</summary>${studyCardBody(studyCard)}</details>` : ''}` : ''}
       ${!feedback && hint === 1 ? `<p class="muted" role="status">${aulaText('Two wrong options eliminated.', 'Duas alternativas incorretas eliminadas.')}</p>` : ''}
       ${!feedback && hint === 2 ? (studyCard
         ? `<div class="aulas-study-ref" role="status">${studyCardBody(studyCard)}</div>`
@@ -1647,7 +1655,7 @@ document.addEventListener('submit', event => {
 function renderLevelRow(level, heading) {
   const open = unlocked(level);
   const title = `${escape(level.title)}${level.bonus ? ' <span class="bonus-tag">Bonus</span>' : ''}`;
-  const content = `<p>${level.ids.length} structures${!open || passedLevel(level) || savedLevel(level.id).clearedOn ? ' · ' : ''}${!open ? (previousRequired(level) ? `Pass ${escape(previousRequired(level).title)} to ${level.bonus ? 'open this bonus' : 'unlock'}` : level.bonus ? 'Pass the previous level to open the bonus' : 'Pass the previous level to unlock') : passedLevel(level) ? 'Passed' : savedLevel(level.id).clearedOn ? 'Replay the recall rounds to pass' : ''}</p>
+  const content = `<p>${level.ids.length} structures${!open || passedLevel(level) || savedLevel(level.id).clearedOn ? ', ' : ''}${!open ? (previousRequired(level) ? `Pass ${escape(previousRequired(level).title)} to ${level.bonus ? 'open this bonus' : 'unlock'}` : level.bonus ? 'Pass the previous level to open the bonus' : 'Pass the previous level to unlock') : passedLevel(level) ? 'Passed' : savedLevel(level.id).clearedOn ? 'Replay the recall rounds to pass' : ''}</p>
     ${open ? `<div class="actions">${button(passedLevel(level) ? 'Name it' : savedLevel(level.id).lesson ? 'Start rounds' : 'Memorize',
       () => openLevel(level), { class: 'primary' })}
       ${savedLevel(level.id).lesson ? button('Memorize again', () => startMemorize(level), { icon: 'rotate-ccw' }) : ''}
@@ -1686,15 +1694,23 @@ function regionRecallIds(region) {
 function startFullRecall(region) {
   const ids = region ? regionRecallIds(region) : IDS;
   if (!ids.length) return;
-  launch('recall', { recallTitle: region ? `${region.title} · full recall` : 'All structures',
+  launch('recall', { recallTitle: region ? `${region.title}, full recall` : 'All structures',
     run: new Recall(ids, 'full') });
 }
 
-function openBoneAtlas() {
-  const url = new URL('./atlas-bone.html', location.href);
+function openMskAtlas(page) {
+  const url = new URL(`./${page}`, location.href);
   url.searchParams.set('s', 'msk');
   if (language === 'pt-BR') url.searchParams.set('lang', 'pt-BR');
   location.assign(url.href);
+}
+
+function openBoneAtlas() {
+  openMskAtlas('atlas-bone.html');
+}
+
+function openMuscleAtlas() {
+  openMskAtlas('atlas-muscle.html');
 }
 
 // PRACTICE_MUSCLES is authored separately. Until it is available, fall back to
@@ -1740,11 +1756,11 @@ function renderRecall() {
       <div class="actions">${loading ? '' : button('Retry 3D model', loadViewer, { class: 'primary' })}
         ${button('Back', () => setPage(page))}</div></div>`;
   }
-  const label = kind === 'level' ? `Round ${round} · ${ROUND_NAMES[round - 1]}` : 'From memory';
-  const clue = run.hint || round === 2 ? (material.ROUND_CLUES[item.id]) : memory ? "Name the highlighted structure from memory." : round === 1 ? 'Type over the letters, including the spaces.' : 'Name the highlighted structure.';
+  const label = kind === 'level' ? `Round ${round}, ${ROUND_NAMES[round - 1]}` : 'From memory';
+  const clue = run.hint || round === 2 ? (material.ROUND_CLUES[item.id] || lessonCue(item.id) || 'Use the first letter and word lengths shown above.') : memory ? "Name the highlighted structure from memory." : round === 1 ? 'Type over the letters, including the spaces.' : 'Name the highlighted structure.';
   const primary = round === 1 ? '' : button('Check answer', checkRecall, { class: 'primary check', icon: 'check' });
   const abbrMarkup = round === 1 && item.tag
-    ? `<span class="segment-tag"><span translate="no">${escape(item.tag)}</span> · ${language === 'pt-BR' ? 'código do segmento' : 'segment code'}</span>`
+    ? `<span class="segment-tag"><span translate="no">${escape(item.tag)}</span>, ${language === 'pt-BR' ? 'código do segmento' : 'segment code'}</span>`
     : round === 1 && item.abbr
       ? `<span class="segment-tag">${language === 'pt-BR' ? 'Sigla clínica' : 'Clinical abbr.'}: <strong translate="no">${escape(item.abbr)}</strong></span>`
       : '';
@@ -1822,12 +1838,12 @@ function drawWord(wrong = false) {
   const word = $('word');
   const hint = round === 2 || run.hint;
   const name = item.typing;
-  const entered = hint && typed && typed[0].toLowerCase() !== name[0].toLowerCase() ? name[0] + typed : typed;
+  const entered = hint && typed && fold(typed[0]) !== fold(name[0]) ? name[0] + typed : typed;
   const shown = feedback ? name : (round === 1 || hint) ? [...name].map((letter, index) => {
     if (round === 1) return letter;
     if (entered[index]) return letter.toLowerCase() === entered[index].toLowerCase() ? letter : entered[index];
     return letter === ' ' ? ' ' : index === 0 ? letter : '·';
-  }).join('') + typed.slice(name.length) : typed;
+  }).join('') + entered.slice(name.length) : typed;
   const cursor = round === 1 ? position : hint ? Math.max(1, entered.length) : typed.length;
   word.className = `word ${shown.length > 17 ? 'long' : shown.length > 11 ? 'medium' : ''} ${feedback ? feedback.correct ? 'solved' : 'revealed' : ''}`;
   if (wrong && !feedback && !reducedMotion.matches) {
@@ -1907,7 +1923,7 @@ function showRecallFeedback() {
   if (feedback.correct) {
     correctSound();
     line.className = 'feedback good verdict';
-    line.innerHTML = `<strong class="verdict-tag">${icon('check', 15)}Correct</strong>${round === 1 ? '' : ` <span>${escape(item.pt)} · ${escape(lessonCue(item.id))}</span>`}`;
+    line.innerHTML = `<strong class="verdict-tag">${icon('check', 15)}Correct</strong>${round === 1 ? '' : ` <span>${escape(item.pt)}, ${escape(lessonCue(item.id))}</span>`}`;
     if (round > 1) $('continue-actions').hidden = false;
     if (round === 1) advanceTimer = setTimeout(advanceRecall, 520);
     return;
@@ -2030,15 +2046,15 @@ function renderRecallResults() {
   const from = level || activity.from;
   const back = from || run.kind === 'full' ? ['Back to map', 'map'] : run.kind === 'weak' ? ['Back to progress', 'progress'] : ['Back to daily', 'daily'];
   return `<div class="screen result">
-    <div class="eyebrow">${escape(caption)} · ${day()}</div><h1>${title}</h1>
+    <div class="eyebrow">${escape(caption)}, ${day()}</div><h1>${title}</h1>
     ${level && !passedLevel(level) ? '<p>To unlock the next level, recall every structure at least once in both recall rounds.</p>' : ''}
     <div class="metrics"><div><b>${percent}%</b><span>First-try recall</span></div>
       <div><b>${nextDue === day(1) ? 'Tomorrow' : escape(nextDue || '—')}</b><span>Next review</span></div>
-      <div><b>${wpm === null ? '' : wpm + ' · '}${run.accuracy}%</b><span>${wpm === null ? 'Accuracy' : 'WPM · accuracy'}</span></div></div>
+      <div><b>${wpm === null ? '' : wpm + ', '}${run.accuracy}%</b><span>${wpm === null ? 'Accuracy' : 'WPM, accuracy'}</span></div></div>
     ${level ? `<div class="star-breakdown">${['Finish the level', 'Round 3 without mistakes', 'Recall on another day'].map((label, index) =>
       `<span><b class="${stars(level.id)[index] ? 'earned' : ''}">${icon(stars(level.id)[index] ? 'star-filled' : 'star', 15)}</b>${label}</span>`).join('')}</div>` : ''}
     <div class="actions">
-      ${next && unlocked(next) ? button(`Next · ${escape(next.title)}`, () => openLevel(next), { class: 'primary', key: 'Enter', iconEnd: 'arrow-right' }) : ''}
+      ${next && unlocked(next) ? button(`Next, ${escape(next.title)}`, () => openLevel(next), { class: 'primary', key: 'Enter', iconEnd: 'arrow-right' }) : ''}
       ${level ? button('Play rounds again', () => beginRecall(level.ids, 'level', level), { class: passedLevel(level) ? '' : 'primary', icon: 'rotate-ccw' }) : ''}
       ${level ? button('Learn this level', () => startLearn(level), { icon: 'book' }) : ''}
       ${mistakes.length ? button(`Drill ${mistakes.length} mistake${mistakes.length > 1 ? 's' : ''}`, () =>
@@ -2064,10 +2080,10 @@ function renderDaily() {
     <div class="study-row"><div><h2>Warm-up</h2><p>${due.length ? 'Recall due structures from a close-up.' : 'Finish a practice session to add structures to your review schedule.'}</p></div>
       ${due.length ? button('Start warm-up', () => beginRecall(shuffle(due), 'daily'), { class: 'primary' }) : button('Open the map', () => setPage('map'))}</div>
     <div class="study-row"><div><h2>Structure of the day</h2>
-      <p>${daily ? escape(ITEMS[id]?.pt) + ' · ' + ({ correct: 'Recalled', hint: 'Recalled with a hint', missed: 'Reviewed' })[daily] : 'One structure to identify from memory. A hint is available.'}</p></div>
+      <p>${daily ? escape(ITEMS[id]?.pt) + ', ' + ({ correct: 'Recalled', hint: 'Recalled with a hint', missed: 'Reviewed' })[daily] : 'One structure to identify from memory. A hint is available.'}</p></div>
       ${id ? button(daily ? 'Try it again' : 'Start daily structure', () => startDailyStructure(), { class: due.length ? '' : 'primary' }) : ''}</div>
-    <div class="study-row"><div><h2>Mock oral exam</h2><p>Two structures${THEORY.length ? ' and one theory question' : ''}.</p></div>
-      ${button('Mock exam', startMock)}</div>
+    ${mockEligibleIds().length ? `<div class="study-row"><div><h2>Mock oral exam</h2><p>Two structures${THEORY.length ? ' and one theory question' : ''}.</p></div>
+      ${button('Mock exam', startMock)}</div>` : ''}
   </div>`;
 }
 
@@ -2084,7 +2100,7 @@ function renderFind() {
     palette: levelPalette(level),
     ...levelContext(level), focus: done ? [id] : [], markerTarget: id,
     view: state.direction || (pack.findViewUsesTeaching ? teachingView(id) : 'ant'),
-    controls: true, pick: Boolean(viewer && !done && modelLoaded()),
+    controls: true, pick: Boolean(viewer && !done && modelLoaded()), pickIds: level.ids,
     preserveCamera: Boolean(tries) && !(done && pack.markerMeta?.[id]),
   });
   const ready = modelLoaded();
@@ -2129,7 +2145,7 @@ function findPick(id, reveal = false) {
   }
   state.feedback = state.hit ? `Correct. ${ITEMS[target].dica}` : state.done
     ? `Highlighted: ${ITEMS[target].pt}. ${ITEMS[target].dica}`
-    : `You selected ${ITEMS[id]?.pt}. One try left.`;
+    : (ITEMS[id]?.pt ? `You selected ${ITEMS[id].pt}. One try left.` : "That is background context. One try left.");
   render();
   if (state.done) $('practice').querySelector('.primary')?.focus({ preventScroll: true });
 }
@@ -2207,7 +2223,7 @@ function territoryBlock(mode) {
   const title = aulaText('Coronary territories', 'Territórios coronários');
   const cards = AULAS.find(block => block.id === 'coronary')?.cards.slice(0, 4) || [];
   return {
-    id: `drill-territory-${mode}`, title: `${title} · ${choice[1]}`, unit: 'heart',
+    id: `drill-territory-${mode}`, title: `${title}, ${choice[1]}`, unit: 'heart',
     cards, questions: territoryQuestions.filter(question => mode === 'all' || question.mode === mode),
   };
 }
@@ -2227,7 +2243,7 @@ function branchingBlock(group) {
   if (!choice) return null;
   const title = aulaText('Artery branching', 'Ramificação das artérias');
   return {
-    id: `drill-branch-${group}`, title: `${title} · ${choice[1]}`, unit: 'arteries',
+    id: `drill-branch-${group}`, title: `${title}, ${choice[1]}`, unit: 'arteries',
     cards: arteryTree.filter(card => group === 'all' || card.group === group),
     questions: branchingQuestions.filter(question => group === 'all' || question.group === group),
   };
@@ -2417,12 +2433,16 @@ function renderOral() {
   </div>`;
 }
 
-function startMock() {
+function mockEligibleIds() {
   // Cardio keeps its original eligible set; a subject without authored cards
   // can still run the mock from its topographical lessons.
-  const eligible = IDS.filter(id => CONTENT[id]
+  return IDS.filter(id => CONTENT[id]
     ? Boolean(CONTENT[id].prompt && CONTENT[id].followups?.length)
     : pack.deriveOralFromLessons && oralSections(id).length > 0);
+}
+
+function startMock() {
+  const eligible = mockEligibleIds();
   if (!eligible.length) return;
   const studied = new Set(LEVELS.filter(level => {
     const saved = savedLevel(level.id);
@@ -2477,7 +2497,8 @@ function renderMock() {
       if (question.id && !followup && question.followup) state.followup = true;
       else {
         if (question.id) {
-          gradeCard(progress, question.id, Math.round(averageGrade(question.grades.slice(0, -1))));
+          const scored = question.followup ? question.grades.slice(0, -1) : question.grades;
+          if (scored.length) gradeCard(progress, question.id, Math.round(averageGrade(scored)));
           saveProgress(progress);
         }
         Object.assign(state, { index: index + 1, followup: false, deadline: Date.now() + 180000 });
@@ -2525,9 +2546,9 @@ function renderMockResults() {
     <h2>Question breakdown</h2>
     ${questions.map(question => `<details><summary>${escape(question.prompt)}
       <span class="muted">${averageGrade(question.grades).toFixed(1)}/3</span></summary>
-      ${list(question.grades.map(({ heading, grade }) => `${heading} · ${grade}/3`))}</details>`).join('')}
+      ${list(question.grades.map(({ heading, grade }) => `${heading}, ${grade}/3`))}</details>`).join('')}
     <div class="theory-section"><h2>Weakest sections</h2>${weakest === 3 ? '<p>Every section earned 3/3.</p>'
-      : list(sections.filter(entry => entry.grade === weakest).map(({ prompt, heading, grade }) => `${heading} · ${grade}/3 — ${prompt}`))}</div>
+      : list(sections.filter(entry => entry.grade === weakest).map(({ prompt, heading, grade }) => `${heading}, ${grade}/3 — ${prompt}`))}</div>
     <div class="actions">${button('Drill these structures', () => beginRecall(drillIds, 'weak'), { class: 'primary' })}
       ${button('Back', () => setPage(page), { icon: 'arrow-left' })}</div>
   </div>`;
@@ -2585,12 +2606,12 @@ function renderProgress() {
     <div class="page-head"><h1>Progress</h1></div>
     <div class="metrics"><div><b>${totalStars}</b><span>of ${pathLevels.length * 3} stars</span></div>
       <div><b>${streak(progress)}</b><span>day streak</span></div><div><b>${seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m`}</b><span>study time</span></div></div>
-    <div class="study-row"><div><h2>Weakest structures</h2><p>${weakest.length ? weakest.map(id => escape(ITEMS[id].pt)).join(' · ') : Object.keys(progress.cards).length ? 'Every studied structure is mastered.' : 'Finish a recall round to start tracking.'}</p></div>
+    <div class="study-row"><div><h2>Weakest structures</h2><p>${weakest.length ? weakest.map(id => escape(ITEMS[id].pt)).join(', ') : Object.keys(progress.cards).length ? 'Every studied structure is mastered.' : 'Finish a recall round to start tracking.'}</p></div>
       ${weakest.length ? button('Drill weakest', () => beginRecall(weakest, 'weak'), { class: 'primary' }) : ''}</div>
-    <div class="study-row">
+    ${progress.mocks.length || mockEligibleIds().length ? `<div class="study-row">
       ${progress.mocks.length ? `<div><h2 translate="no">${aulaText('Recent mock exams', 'Simulados recentes')}</h2>
-        ${list(progress.mocks.slice(-5).reverse().map(entry => `${entry.date} · ${mockScore(entry)}`))}</div>` : ''}
-      ${button(`<span translate="no">${aulaText('Start mock oral exam', 'Começar simulado oral')}</span>`, startMock)}</div>
+        ${list(progress.mocks.slice(-5).reverse().map(entry => `${entry.date}, ${mockScore(entry)}`))}</div>` : ''}
+      ${mockEligibleIds().length ? button(`<span translate="no">${aulaText('Start mock oral exam', 'Começar simulado oral')}</span>`, startMock) : ''}</div>` : ''}
     <h2>Mastery by region</h2>
     ${REGIONS.map(region => `<details><summary>${escape(region.title)} <span class="muted">${region.ids.filter(id => progress.cards[id]?.box === 5).length}/${region.ids.length} mastered</span></summary>
       <div class="progress-levels">${region.levels.map(level => `<div><span>${escape(level.title)}${level.bonus ? ' <span class="bonus-tag">Bonus</span>' : ''}</span>${starsHTML(level.id)}</div>`).join('')}</div>
@@ -2621,7 +2642,7 @@ function atlasDetailBody() {
       <p>All structures are hidden. Use Show all, or tick a single structure in the list.</p>`;
   }
   if (!focus.length) {
-    return `<p class="eyebrow">Atlas · ${shown} of ${total} shown</p><h2>Explore the whole model</h2>
+    return `<p class="eyebrow">Atlas, ${shown} of ${total} shown</p><h2>Explore the whole model</h2>
       <p>Click a structure in the list or on the model to focus it. ⌘/Ctrl-click or Shift-click adds another structure to the selection.</p>`;
   }
   const item = ITEMS[active] || ITEMS[focus[0]];
@@ -2633,7 +2654,7 @@ function atlasDetailBody() {
     ${meaningMarkup(item.id, true)}
     <p>${escape(cue)}</p>
     ${slotsMarkup(item.id)}
-    ${others.length ? `<p class="atlas-also">Also selected: ${others.map(escape).join(' · ')}</p>` : ''}
+    ${others.length ? `<p class="atlas-also">Also selected: ${others.map(escape).join(', ')}</p>` : ''}
     <div class="actions"><button type="button" class="button" data-atlas-action="clear">${icon('x', 16)}Clear selection</button></div>`;
 }
 
@@ -2685,7 +2706,7 @@ function renderAtlas() {
   const active = atlasActiveId();
   const title = active
     ? focus.length > 1 ? `${focus.length} structures selected` : ITEMS[active].pt
-    : `Atlas · ${visible.length} structures`;
+    : `Atlas, ${visible.length} structures`;
   setModel(visible, {
     title, controls: true, explore: true, atlas: true, layout: 'atlas-layout', view: atlas.view,
     focus, frameFocus: focus.length > 0, preserveCamera: focus.length > 0, markerLabels: true,
@@ -2795,7 +2816,7 @@ function atlasApply({ preserve = true, frame = false } = {}) {
   const active = atlasActiveId();
   const title = active
     ? atlas.focus.length > 1 ? `${atlas.focus.length} structures selected` : ITEMS[active].pt
-    : `Atlas · ${visible.length} structures`;
+    : `Atlas, ${visible.length} structures`;
   setModel(visible, {
     title, controls: true, explore: true, atlas: true, layout: 'atlas-layout', view: atlas.view,
     focus: atlas.focus, frameFocus: frame && atlas.focus.length > 0, preserveCamera: preserve, markerLabels: true,
@@ -3062,7 +3083,7 @@ document.addEventListener('keydown', event => {
     viewer.aim(yaw, pitch);
     return;
   }
-  if (activity?.type === 'recall' && viewerStatus === 'ready' && (!control || target === input)) {
+  if (activity?.type === 'recall' && modelLoaded() && (!control || target === input)) {
     if (key === 'Enter') {
       event.preventDefault();
       if (!event.repeat) checkRecall();
@@ -3204,7 +3225,7 @@ function syncSubjectChrome() {
   if (new URL(location.href).searchParams.get('s') !== pack.id) {
     history.replaceState(null, '', subjectUrl(pack.id));
   }
-  document.title = `${pack.name} · ${pack.tagline}`;
+  document.title = `${pack.name}, ${pack.tagline}`;
   document.querySelector('meta[name="description"]')?.setAttribute('content', pack.description || `${pack.tagline} with 3D anatomy and recall drills.`);
   document.querySelector('.brand-name')?.replaceChildren(document.createTextNode(pack.name));
   brandMenu?.setAttribute('aria-label', `${pack.name} subject menu`);
@@ -3534,12 +3555,13 @@ function restoreAppState() {
   }
   if (act.type === 'find') {
     const level = LEVELS.find(entry => entry.id === act.levelId);
-    if (!level || !Array.isArray(act.ids)) return;
+    const ids = Array.isArray(act.ids) ? act.ids.filter(id => ITEMS[id]) : [];
+    if (!level || !ids.length) return;
     activity = {
       type: 'find',
       level,
-      ids: act.ids.filter(id => ITEMS[id]),
-      index: Number(act.index) || 0,
+      ids,
+      index: Math.min(Math.max(Number(act.index) || 0, 0), ids.length - 1),
       tries: Number(act.tries) || 0,
       feedback: act.feedback || '',
       correct: Number(act.correct) || 0,
@@ -3549,12 +3571,13 @@ function restoreAppState() {
   }
   if (act.type === 'oral') {
     const level = LEVELS.find(entry => entry.id === act.levelId);
-    if (!level || !Array.isArray(act.ids)) return;
+    const ids = Array.isArray(act.ids) ? act.ids.filter(id => ITEMS[id]) : [];
+    if (!level || !ids.length) return;
     activity = {
       type: 'oral',
       level,
-      ids: act.ids.filter(id => ITEMS[id]),
-      index: Number(act.index) || 0,
+      ids,
+      index: Math.min(Math.max(Number(act.index) || 0, 0), ids.length - 1),
       revealed: Boolean(act.revealed),
     };
     return;
@@ -3568,7 +3591,7 @@ function restoreAppState() {
     const run = Recall.fromJSON(act.run);
     if (!run) return;
     const level = act.levelId ? LEVELS.find(entry => entry.id === act.levelId) : undefined;
-    const from = act.fromId ? regions[act.fromId] : undefined;
+    const from = act.fromId ? (LEVELS.find(entry => entry.id === act.fromId) || regions[act.fromId]) : undefined;
     activity = {
       type: 'recall',
       level,

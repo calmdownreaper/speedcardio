@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { ITEMS } from './study.js?v=115';
+import { ITEMS } from './study.js?v=116';
 
 const VIEWS = {
   ant: [0, -1, .15],
@@ -13,7 +13,7 @@ const VIEWS = {
 };
 
 const VERSION = '?v=115';
-const REGION_MANIFEST_VERSION = '?v=150';
+const REGION_MANIFEST_VERSION = '?v=151';
 const GHOST_ORDER = 1;
 const GHOST_DEFAULT = 40;
 
@@ -25,7 +25,22 @@ function fetchJSON(url) {
 }
 
 export async function createViewer(host, onPick, onUnavailable, onExplore, source = {}) {
-  const baseColor = source.baseColor || (id => source.colors?.[id] || source.defaultColor || '#d9b38c');
+  const meshGroups = source.meshGroups || {};
+  const groupParent = new Map();
+  for (const [parent, children] of Object.entries(meshGroups)) {
+    for (const child of children || []) groupParent.set(child, parent);
+  }
+  const expandIds = list => list ? [...new Set(list.flatMap(id => Object.hasOwn(meshGroups, id) ? meshGroups[id] : [id]))] : list;
+  const expandMap = map => {
+    if (!map) return map;
+    const out = { ...map };
+    for (const [key, value] of Object.entries(map)) {
+      if (Object.hasOwn(meshGroups, key)) for (const child of meshGroups[key]) if (!(child in out)) out[child] = value;
+    }
+    return out;
+  };
+  const rawBaseColor = source.baseColor || (id => source.colors?.[id] || source.defaultColor || '#d9b38c');
+  const baseColor = id => (groupParent.has(id) && !source.colors?.[id]) ? rawBaseColor(groupParent.get(id)) : rawBaseColor(id);
   const markerSource = source.markers || {};
   const regionMode = source.kind === 'regions';
   const markerPoints = new Map();
@@ -246,9 +261,10 @@ gl_FragColor.a = max(gl_FragColor.a, max(spot, shade * 0.7));`);
   }
 
   function loadedFor(ids) {
-    if (!regionMode) return ids.every(id => markerPoints.has(id) || Object.hasOwn(meta.parts, id));
+    const flat = expandIds(ids || []);
+    if (!regionMode) return flat.every(id => markerPoints.has(id) || Object.hasOwn(meta.parts, id));
     // Match ensurePacks: only IDs indexed as meshes can have a pending download.
-    return ids.every(id => {
+    return flat.every(id => {
       const region = meta.parts[id]?.region;
       return !region || packs.has(region);
     });
@@ -780,24 +796,40 @@ gl_FragColor.a = max(gl_FragColor.a, max(spot, shade * 0.7));`);
 
   let onModelReady;
   function paint(config, preserveCamera = false) {
-    current = config;
+    const groupTargets = new Set([...(config.groupTargets || []), ...(config.ids || []), ...(config.focus || []), ...(config.pickIds || [])]
+      .filter(id => Object.hasOwn(meshGroups, id)));
+    const resolved = {
+      ...config,
+      ids: expandIds(config.ids),
+      context: expandIds(config.context),
+      subtleContext: expandIds(config.subtleContext),
+      focus: expandIds(config.focus),
+      faint: expandIds(config.faint),
+      anchors: expandIds(config.anchors),
+      pickIds: expandIds(config.pickIds),
+      frameIds: expandIds(config.frameIds),
+      palette: expandMap(config.palette),
+      glass: expandMap(config.glass),
+      groupTargets,
+    };
+    current = resolved;
     hideTip();
     applyStyles();
-    const wanted = [...new Set([...(config.ids || []), ...(config.context || []),
-      ...(config.focus || []), ...(config.pickIds || []), ...(config.anchors || [])])];
+    const wanted = [...new Set([...(resolved.ids || []), ...(resolved.context || []),
+      ...(resolved.focus || []), ...(resolved.pickIds || []), ...(resolved.anchors || []), ...(resolved.frameIds || [])])];
     const pending = ensurePacks(wanted);
     if (preserveCamera) schedule();
-    else frame(config.view);
+    else frame(resolved.view);
     if (pending) {
       pending.then(() => {
-        if (unavailable || current !== config) return;
+        if (unavailable || current !== resolved) return;
         applyStyles();
         if (areaGlowSpec) glowArea(...areaGlowSpec);
-        if (!preserveCamera) frame(config.view);
+        if (!preserveCamera) frame(resolved.view);
         else schedule();
         onModelReady?.();
       }).catch(() => {
-        if (current === config) fail();
+        if (current === resolved) fail();
       });
     }
   }
@@ -846,9 +878,9 @@ gl_FragColor.a = max(gl_FragColor.a, max(spot, shade * 0.7));`);
     const visible = isolate
       ? new Set([...highlight, ...(anchorFocus ? anchors : [])])
       : new Set([...primary, ...context, ...highlight, ...(anchorFocus ? anchors : [])]);
-    if (regionMode && visible.size) {
+    if (regionMode && (visible.size || current.frameIds?.length)) {
       const activeRegions = new Set();
-      for (const id of visible) {
+      for (const id of [...visible, ...(current.frameIds || [])]) {
         const region = meta.parts[id]?.region;
         if (region) activeRegions.add(region);
       }
@@ -923,7 +955,7 @@ gl_FragColor.a = max(gl_FragColor.a, max(spot, shade * 0.7));`);
           material.opacity = display.ghost * tone.ghostMax * (faint.has(id) ? .45 : 1);
         } else {
           material.opacity = 1;
-          if (active) {
+          if (active && !current.correctFocus && !current.palette?.[id]) {
             material.emissive.set(tone.accent);
             material.emissiveIntensity = tone.accentGlow;
           } else if (anchor) {
@@ -1144,7 +1176,9 @@ gl_FragColor.a = max(gl_FragColor.a, max(spot, shade * 0.7));`);
         bestHit = hit;
       }
     }
-    return (bestHit || bestParedev)?.object.userData.id;
+    const hitId = (bestHit || bestParedev)?.object.userData.id;
+    const parent = hitId && groupParent.get(hitId);
+    return parent && current.groupTargets?.has(parent) ? parent : hitId;
   }
   function pick(x, y) {
     if (!current.pick) return;
@@ -1161,7 +1195,7 @@ gl_FragColor.a = max(gl_FragColor.a, max(spot, shade * 0.7));`);
     tip.textContent = '';
   }
   function showTip(id, x, y, width, height) {
-    const name = ITEMS[id]?.pt;
+    const name = ITEMS[id]?.pt || ITEMS[groupParent.get(id)]?.pt;
     if (!name) return;
     tip.textContent = name;
     tip.hidden = false;
