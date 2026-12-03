@@ -48,8 +48,8 @@ export default {
     {
       id: 'nerves', d3ctx: ['humerus', 'scapula'], d3anchor: ['humerus', 'scapula'], d3frame: ['humerus', 'scapula'],
       title: ['Arm · innervation', 'Braço · inervação'],
-      rule: ['The arm follows the compartment rule: everything in front = musculocutaneous n.; everything behind = radial n. The radial n. reaches triceps and anconeus in the posterior compartment through the radial groove.',
-        'O braço segue a regra dos compartimentos: tudo na frente = nervo musculocutâneo; tudo atrás = nervo radial. O nervo radial chega ao tríceps e ao ancôneo no compartimento posterior pelo sulco radial.'],
+      rule: ['The arm follows the compartment rule: everything in front = musculocutaneous n. (the lateral part of brachialis often also gets a radial n. twig); everything behind = radial n. The radial n. supplies triceps by branches given in the axilla and along the radial groove, and also supplies anconeus.',
+        'O braço segue a regra dos compartimentos: tudo na frente = nervo musculocutâneo (a parte lateral do braquial costuma receber também um ramo do nervo radial); tudo atrás = nervo radial. O nervo radial inerva o tríceps por ramos emitidos na axila e ao longo do sulco radial, e inerva também o ancôneo.'],
       items: [
         { id: 'bic-n', d3: { focus: ['biceps_brachii'], view: 'ant', frame: ['biceps_brachii', 'humerus'], glass: .12 }, q: n('biceps brachii', 'bíceps braquial'), a: [MC] },
         { id: 'brach-n', d3: { focus: ['brachialis'], view: 'ant', frame: ['brachialis', 'humerus'], glass: .12 }, q: n('brachialis', 'braquial'), a: [MC] },
@@ -63,8 +63,8 @@ export default {
     {
       id: 'actions', d3ctx: ['humerus', 'radius', 'ulna'], d3anchor: ['humerus', 'radius'], d3frame: ['humerus', 'ulna'],
       title: ['Arm · action', 'Braço · função'],
-      rule: ['Biceps is the supinator (plus flexion); brachialis is the pure elbow flexor, working in every forearm position; coracobrachialis flexes and adducts; triceps extends, and the small anconeus extends with it.',
-        'O bíceps é o supinador (e flexiona); o braquial é o flexor puro do cotovelo, atuando em qualquer posição do antebraço; o coracobraquial flexiona e aduz; o tríceps estende, e o pequeno ancôneo estende junto.'],
+      rule: ['Biceps is the strongest supinator (plus flexion); brachialis is the pure elbow flexor, working in every forearm position; coracobrachialis flexes and adducts; triceps extends, and the small anconeus extends with it.',
+        'O bíceps é o supinador mais forte (e flexiona); o braquial é o flexor puro do cotovelo, atuando em qualquer posição do antebraço; o coracobraquial flexiona e aduz; o tríceps estende, e o pequeno ancôneo estende junto.'],
       items: [
         { id: 'bic-f', d3: { focus: ['biceps_brachii'], view: 'ant', frame: ['biceps_brachii', 'humerus'], glass: .12 }, q: f('biceps brachii', 'bíceps braquial'), a: [FLEX, SUP] },
         { id: 'brach-f', d3: { focus: ['brachialis'], view: 'ant', frame: ['brachialis', 'humerus'], glass: .12 }, q: f('brachialis', 'braquial'), a: [FLEX] },
