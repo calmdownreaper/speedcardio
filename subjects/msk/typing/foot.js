@@ -17,8 +17,8 @@ export default {
     {
       id: 'layer1-nerves', d3ctx: ['tarsal_bones', 'metatarsals', 'toe_phalanges', 'tibia', 'fibula'], d3anchor: ['tarsal_bones', 'metatarsals'], d3frame: ['tarsal_bones', 'metatarsals'], d3half: 'lo',
       title: ['Plantar layer 1 · innervation', 'Camada plantar 1 · inervação'],
-      rule: ['Medial plantar n. = abductor hallucis, flexor digitorum brevis and flexor hallucis brevis; everything else on the sole is lateral plantar n.',
-        'N. plantar medial = abdutor do hálux, flexor curto dos dedos e flexor curto do hálux; todo o resto da planta é do n. plantar lateral.'],
+      rule: ['Medial plantar n. = abductor hallucis, flexor digitorum brevis, flexor hallucis brevis and the 1st lumbrical; everything else on the sole is lateral plantar n.',
+        'N. plantar medial = abdutor do hálux, flexor curto dos dedos, flexor curto do hálux e 1º lumbrical; todo o resto da planta é do n. plantar lateral.'],
       items: [
         { id: 'ah-n', d3: { focus: ['abductor_hallucis'], view: 'inf', frame: ['abductor_hallucis','tarsal_bones','metatarsals'], glass: .15 }, q: n('abductor hallucis', 'abdutor do hálux'), a: [MPN] },
         { id: 'fdb-n', d3: { focus: ['flexor_digitorum_brevis'], view: 'inf', frame: ['flexor_digitorum_brevis','tarsal_bones','metatarsals'], glass: .15 }, q: n('flexor digitorum brevis', 'flexor curto dos dedos'), a: [MPN] },
@@ -47,8 +47,8 @@ export default {
     {
       id: 'layer2-3', d3ctx: ['tarsal_bones', 'metatarsals', 'toe_phalanges', 'tibia', 'fibula'], d3anchor: ['tarsal_bones', 'metatarsals'], d3frame: ['tarsal_bones', 'metatarsals', 'toe_phalanges'], d3half: 'lo',
       title: ['Plantar layers 2–3 · lumbricals and flexor hallucis brevis', 'Camadas plantares 2–3 · lumbricais e flexor curto do hálux'],
-      rule: ['Lumbricals attach to the FDL tendons and extend the toes. Flexor hallucis brevis splits into two bellies around the flexor hallucis longus tendon, each with its own sesamoid.',
-        'Os lumbricais ligam-se aos tendões do FDL e estendem os dedos. O flexor curto do hálux divide-se em dois ventres em torno do tendão do flexor longo do hálux, cada um com seu sesamoide.'],
+      rule: ['Lumbricals arise from the FDL tendons, flex the MTP joints and extend the interphalangeal joints of the toes. Flexor hallucis brevis splits into two bellies around the flexor hallucis longus tendon, each with its own sesamoid.',
+        'Os lumbricais nascem dos tendões do FDL, fletem as articulações MTF e estendem as interfalângicas dos dedos. O flexor curto do hálux divide-se em dois ventres em torno do tendão do flexor longo do hálux, cada um com seu sesamoide.'],
       items: [
         { id: 'lumb-o', d3: { focus: ['lumbrical_muscles_of_foot'], view: 'inf', frame: ['lumbrical_muscles_of_foot','metatarsals'], glass: .15 }, q: o('lumbricals', 'lumbricais'), a: [['tendons of flexor digitorum longus', 'tendões do flexor longo dos dedos']] },
         { id: 'lumb-i', d3: { focus: ['lumbrical_muscles_of_foot'], view: 'inf', frame: ['lumbrical_muscles_of_foot','metatarsals'], glass: .15 }, q: i('lumbricals', 'lumbricais'), a: [['dorsal expansions of toes 2 to 5', 'expansões dorsais dos dedos 2 a 5'], ['proximal phalanges of toes 2 to 5', 'falanges proximais dos dedos 2 a 5']] },
@@ -60,8 +60,8 @@ export default {
     {
       id: 'layer4', d3ctx: ['tarsal_bones', 'metatarsals', 'toe_phalanges', 'tibia', 'fibula'], d3anchor: ['tarsal_bones', 'metatarsals'], d3frame: ['metatarsals', 'toe_phalanges', 'tarsal_bones'], d3half: 'lo',
       title: ['Plantar layer 4 · adductor hallucis and interossei', 'Camada plantar 4 · adutor do hálux e interósseos'],
-      rule: ['The deepest layer crosses the metatarsals in a transverse head (adductor hallucis) and in the interosseous spaces. The interossei are plantar flexors of the MTP joints that also abduct or adduct toward the second toe.',
-        'A camada profunda cruza os metatarsais por um ventre transverso (adutor do hálux) e pelos espaços interósseos. Os interósseos fletem as articulações MTF e também abduzem ou aduzem rumo ao segundo dedo.'],
+      rule: ['The deepest layer crosses the metatarsals in a transverse head (adductor hallucis) and in the interosseous spaces. The interossei are plantar flexors of the MTP joints that also move the toes relative to the axis of the second toe: dorsal interossei abduct, plantar interossei adduct.',
+        'A camada profunda cruza os metatarsais por um ventre transverso (adutor do hálux) e pelos espaços interósseos. Os interósseos fletem as articulações MTF e também movem os dedos em relação ao eixo do segundo dedo: os dorsais abduzem, os plantares aduzem.'],
       items: [
         { id: 'adh-o', d3: { focus: ['adductor_hallucis'], view: 'inf', frame: ['adductor_hallucis','metatarsals'], glass: .15 }, q: o('adductor hallucis', 'adutor do hálux'), a: [['bases of metatarsals 2 to 4', 'bases dos metatarsais 2 a 4', 'metatarsal bases', 'bases dos metatarsais', 'oblique head', 'cabeça oblíqua', 'cabeca obliqua'], ['metatarsophalangeal joint capsules', 'cápsulas metatarsofalângicas', 'capsulas metatarsofalangicas', 'MTP capsules', 'deep transverse metatarsal ligament', 'transverse head', 'cabeça transversa', 'cabeca transversa']] },
         { id: 'adh-i', d3: { focus: ['adductor_hallucis'], view: 'inf', frame: ['adductor_hallucis','metatarsals'], glass: .15 }, q: i('adductor hallucis', 'adutor do hálux'), a: [['proximal phalanx of great toe', 'falange proximal do hálux'], ['lateral sesamoid', 'sesamoide lateral']] },
@@ -75,8 +75,8 @@ export default {
     {
       id: 'dorsum', d3ctx: ['tarsal_bones', 'metatarsals', 'toe_phalanges', 'tibia', 'fibula'], d3anchor: ['tarsal_bones'], d3frame: ['tarsal_bones', 'metatarsals'], d3half: 'lo',
       title: ['Dorsum · extensor digitorum brevis', 'Dorso · extensor curto dos dedos'],
-      rule: ['The only intrinsic muscle on the dorsum, the extensor digitorum brevis, is the only foot muscle supplied by the deep fibular nerve.',
-        'O único músculo intrínseco do dorso, o extensor curto dos dedos, é o único músculo do pé inervado pelo nervo fibular profundo.'],
+      rule: ['The dorsum has one intrinsic muscle mass, extensor digitorum brevis, whose medial belly is extensor hallucis brevis; both are supplied by the deep fibular nerve.',
+        'O dorso tem uma única massa muscular intrínseca, o extensor curto dos dedos, cujo ventre medial é o extensor curto do hálux; ambos são inervados pelo nervo fibular profundo.'],
       items: [
         { id: 'edb-o', d3: { focus: ['extensor_digitorum_brevis','extensor_hallucis_brevis'], view: 'sup', frame: ['extensor_digitorum_brevis','extensor_hallucis_brevis','tarsal_bones','metatarsals'], glass: .15 }, q: o('extensor digitorum brevis', 'extensor curto dos dedos'), a: [['dorsal calcaneus', 'calcâneo dorsal'], ['inferior extensor retinaculum', 'retináculo extensor inferior']] },
         { id: 'edb-i', d3: { focus: ['extensor_digitorum_brevis','extensor_hallucis_brevis'], view: 'sup', frame: ['extensor_digitorum_brevis','extensor_hallucis_brevis','tarsal_bones','metatarsals'], glass: .15 }, q: i('extensor digitorum brevis', 'extensor curto dos dedos'), a: [['dorsal aponeurosis of toes 2 to 4', 'aponeurose dorsal dos dedos 2 a 4'], ['base of proximal phalanx of great toe', 'base da falange proximal do hálux']] },
