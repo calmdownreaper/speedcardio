@@ -8,7 +8,7 @@ import { ITEMS, initStudy, fold, shuffle } from './study.js?v=116';
 import { judge, normalize } from './typing.js?v=178';
 import { correctSound, isMuted, keySound, setMuted, wrongKeySound } from './sound.js?v=150';
 import { BONE_ALL, BONE_AREAS, BONE_IMPORTANT, BONE_MEMBER_NAMES, BONE_PROFESSOR } from './subjects/msk/bone-atlas.js?v=4';
-import { createLearnSession, HINT_FULL, HINT_FIRST, HINT_LENGTH } from './atlas-learn.js?v=1';
+import { createLearnSession, HINT_FULL, HINT_FIRST, HINT_LENGTH } from './atlas-learn.js?v=2';
 
 const params = new URLSearchParams(location.search);
 let lang = params.get('lang');
@@ -422,7 +422,7 @@ function typePrompt() {
       ${complete
         ? button(T('Next', 'Próxima'), () => nextPrompt('type'), { primary: true, attrs: 'id="at-next"' })
         : session.ready ? (!enterHintSeen() || isTouch() ? button(T('Confirm', 'Confirmar'), commitType, { primary: true }) : '')
-        : `${button(T('Type answer', 'Digitar resposta'), focusTyper, { class: 'type-button' })}${button(T('Show answer', 'Mostrar resposta'), revealType)}`}
+        : `${button(T('Type answer', 'Digitar resposta'), focusTyper, { class: 'type-button' })}${button(T('Show answer', 'Mostrar resposta'), revealType)}${shown.kind === 'learn' ? button(T('I know this', 'Já sei'), knowType, { attrs: `title="${T('Already studied this: count it as learned and skip the repetitions', 'Já estudei isso: conta como aprendida e pula as repetições')}"` }) : ''}`}
     </div>
     <p class="at-note${complete ? '' : ' is-hidden'}">${escape(L(entry.cue))}</p>`;
 }
@@ -696,6 +696,21 @@ function commitType() {
   }
   session.feedback = { good: true, text: '' };
   session.learn.answer(true);
+  correctSound();
+  render();
+}
+
+function knowType() {
+  const session = state.type;
+  if (!session || session.feedback) return;
+  const entry = currentTypeEntry();
+  if (!entry || session.learn.current().kind !== 'learn') return;
+  session.ready = false;
+  session.learn.known();
+  session.position = [...L(entry.say)].length;
+  session.typed = {};
+  session.wrong = false;
+  session.feedback = { good: true, text: T('Skipped: marked as learned.', 'Pulado: marcado como aprendida.') };
   correctSound();
   render();
 }

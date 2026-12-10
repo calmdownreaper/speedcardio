@@ -388,7 +388,7 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
         <p class="ty-feedback" data-q="fb"></p>
         <p class="ty-weak" data-q="weak"></p>
         <div class="ty-row">
-          ${mode === 'learn' ? `<button class="ty-btn small" data-act="clue">${T('Clue', 'Dica')}</button>` : `<button class="ty-btn small" data-act="skip">${T('Skip', 'Pular')}</button>`}
+          ${mode === 'learn' ? `<button class="ty-btn small" data-act="clue">${T('Clue', 'Dica')}</button><button class="ty-btn small" data-act="know" title="${T('Already studied this: count it as learned and skip the 3 repetitions', 'Já estudei isso: conta como aprendido e pula as 3 repetições')}">${T('I know this', 'Já sei')}</button>` : `<button class="ty-btn small" data-act="skip">${T('Skip', 'Pular')}</button>`}
           <button class="ty-btn small primary ty-next" data-act="next" hidden>${T('Next', 'Próxima')}</button>
           <span class="ty-keys" data-q="keys"><kbd>Enter</kbd> ${T('to submit', 'para enviar')}</span>
         </div>
@@ -571,16 +571,40 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
         creditWeak(cur.item.key, dk(cur.item));
         st.need -= 1;
         if (st.need <= 0) {
-          cleared.add(id(cur.item)); clearedMap[id(cur.item)] = 1;
-          if (!review) { data.learned[cur.item.key] = 1; save({ ...load(), learned: data.learned }); setSrs(cur.item.key, 'new', true); }
-          rw?.learned(cur.item);
-          for (let k = lockedRev.length - 1; k >= 0; k--) if (lockedRev[k].revOf === cur.item.key) dropIn(lockedRev.splice(k, 1)[0]);
+          markCleared();
           feedback(review ? T('Reviewed.', 'Revisado.') : T('Marked as learned.', 'Marcado como aprendido.'), 'good');
         } else {
           schedule.push({ item: cur.item, due: n + RELEARN_GAP });
           feedback('', '');
         }
       }
+      const shown = cur.item.slots.map(s => s.label).join(', ');
+      cur = null;
+      updateStats();
+      waitNext(next, shown);
+    }
+    function markCleared() {
+      cleared.add(id(cur.item)); clearedMap[id(cur.item)] = 1;
+      if (!review) { data.learned[cur.item.key] = 1; save({ ...load(), learned: data.learned }); setSrs(cur.item.key, 'new', true); }
+      rw?.learned(cur.item);
+      for (let k = lockedRev.length - 1; k >= 0; k--) if (lockedRev[k].revOf === cur.item.key) dropIn(lockedRev.splice(k, 1)[0]);
+    }
+    // "I know this": the learner already studied the item, so it counts as a correct answer and as learned at once.
+    function knowIt() {
+      if (!cur || review) return;
+      cur.item.slots.forEach(s => cur.filled.set(s.slot, true));
+      input.value = '';
+      if (!rw) correctSound();
+      renderSlots(q('slots'), cur.item, cur.filled);
+      paintGhost();
+      answered++; if (!cur.missed) { firstTry++; streak++; }
+      creditWeak(cur.item.key, dk(cur.item));
+      rw?.hit(streak);
+      { const rule = ruleOf(cur.item), el = q('rule'); el.textContent = rule; el.hidden = !rule; }
+      showInfo(q('info'), cur.item, true);
+      onItem?.(cur.item, { mode: 'learn', reveal: true });
+      markCleared();
+      feedback(T('Skipped: marked as learned.', 'Pulado: marcado como aprendido.'), 'good');
       const shown = cur.item.slots.map(s => s.label).join(', ');
       cur = null;
       updateStats();
@@ -598,6 +622,8 @@ export function mountTyping(root, { subject, decks, lang = 'en', onExit, onItem 
         cur.aided = true;
         paint();
       });
+      const know = root.querySelector('[data-act="know"]');
+      if (know) { know.hidden = Boolean(review || only); know.addEventListener('click', knowIt); }
     }
     rebind();
     function finish() {

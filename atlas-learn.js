@@ -196,6 +196,18 @@ export function createLearnSession(entries, options = {}) {
     }
   }
 
+  // "I know this": the learner already studied the item, so the shown learn item
+  // counts as correct and as learned at once, skipping its remaining repetitions.
+  function known() {
+    if (!shown || shown.answered !== null || shown.kind !== 'learn') return;
+    const { item } = shown;
+    shown.answered = true;
+    correct += reps - item.done;
+    item.done = reps;
+    queue = queue.filter(other => other !== item);
+    learned.push(item);
+  }
+
   function next() {
     if (shown && shown.answered === null) return;
     shown = null;
@@ -219,6 +231,7 @@ export function createLearnSession(entries, options = {}) {
   return {
     current,
     answer,
+    known,
     next,
     stats,
     get finished() { return finished(); },
